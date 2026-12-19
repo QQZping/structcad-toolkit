@@ -89,6 +89,11 @@ def build(out_pdf, project_dir=HERE):
 
 
 if __name__ == "__main__":
+    import sys
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     out = os.path.join(HERE, "out")
     os.makedirs(out, exist_ok=True)
     print("written", build(os.path.join(out, "04_施工图_模板图.pdf")))

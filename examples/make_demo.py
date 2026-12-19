@@ -32,6 +32,11 @@ def _demo_figure(c, w, h):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
     out_dir = os.path.join(HERE, "out")
     os.makedirs(out_dir, exist_ok=True)
     pdf = os.path.join(out_dir, "demo.pdf")

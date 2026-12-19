@@ -2,10 +2,7 @@
 """Render PDF pages / clipped regions to PNG and dump page text outlines (PyMuPDF)."""
 import os
 
-try:
-    import fitz  # PyMuPDF
-except Exception:  # pragma: no cover
-    import pymupdf as fitz
+from ._fitz import fitz  # PyMuPDF
 
 
 def outline(pdf, preview=110):

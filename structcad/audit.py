@@ -10,10 +10,7 @@ Checks (all read-only):
 """
 import re
 
-try:
-    import fitz  # PyMuPDF
-except Exception:  # pragma: no cover
-    import pymupdf as fitz
+from ._fitz import fitz  # PyMuPDF (prefers `pymupdf`, avoids fitz shim stdout notice)
 
 BAD_START = set(u"，。；：、？！）】》」』”’…")
 BAD_END = set(u"（【《「『“‘")

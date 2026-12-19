@@ -583,12 +583,9 @@ class Book:
     def _find_pages(self, entries, start=1):
         """locate page number of each heading text by scanning the built PDF text."""
         try:
-            import fitz
+            from ._fitz import fitz
         except Exception:
-            try:
-                import pymupdf as fitz
-            except Exception:
-                return None
+            return None
         doc = fitz.open(self.path)
         ptxt = ["".join(pg.get_text().split()) for pg in doc]
         doc.close()
