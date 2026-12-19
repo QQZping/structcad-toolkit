@@ -157,7 +157,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.4.0")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.4.1")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")

@@ -1,151 +1,181 @@
 # structcad-toolkit
 
-**结构计算书自动化与 PDF 版面质检工具集** —— 面向广厦 GSCAD / GSSAP 等结构计算软件输出，
-提供「文本解析 → 规范表格排版 → PDF 版面自动审计 → 计算新鲜度溯源 → MCP 工具服务」的一体化工具链。
+简体中文 | [English](README.en.md)
 
-A toolkit for Chinese structural calculation deliverables:
+**面向结构工程计算书与施工图的自动化排版、质量门禁与可追溯计算工具集**
 
-- **GSSAP parser** — turn fixed-width GBK text reports into structured JSON / ReportLab tables
-  (key-value blocks, multi-row merged headers, stacked two-row records, `合计` total rows, modal blocks).
-- **ReportLab CJK book builder** — A4/landscape engineering documents with running header/footer,
-  cover, detailed TOC with dot leaders and real page numbers, kinsoku (禁则) handling, full-width tables.
-- **PDF layout QA** — automated checks for text overlap/out-of-bounds, blank or low-text pages,
-  page fill ratio, kinsoku violations, and TOC printed-vs-actual page mismatches. Optional drawing-sheet
-  checks (`--sheet` / `qa_spec` `"sheet"`): border containment (`frame_overflow`), minimum font size
-  (`font_small`, default 4.5pt) and title-block field presence (`titleblock`).
-- **Quality layer (tables / drawings / layout)** — `Book.table` & `Book.kv_table` auto-stretch every
-  table to the 476.2pt body width; `drawing.LabelPlacer` places callouts outside geometry with arrows
-  and collision avoidance; `templates/project/` ships five generic generators (02/03/04/05/06) so new
-  content gets the same table/drawing/layout standards without copying old project scripts.
-  See [`workflow/10_quality_map.md`](workflow/10_quality_map.md).
-- **Provenance / freshness gate** — `run_manifest.json` hashes the model files and the 9 core GSSAP
-  outputs, and proves *both* the model (`.prj/.gsp` rebuilt after `since` with a new `gsgen_*.cmd`)
-  and every output were produced *after* the modeling start time (`since`). `fresh_ok = outputs_ok
-  and model_ok`; the QA gate re-verifies existence / non-empty / mtime / SHA-256, so stale outputs
-  or an old model reused with a new compute can never pass.
-- **MCP server** — exposes the above as Model Context Protocol tools (`pdf_audit`, `pdf_render`,
-  `gssap_parse`, `docx_review`, `provenance_manifest`, `provenance_verify`, plus optional Windows
-  adapters `uia_agent`, `gscad_compute`).
-- **AI workflow standard** — `SKILL.md` + `workflow/01～09` encode the full "zero → review → submit"
-  process (phases, drawing/layout rules, numeric QA gates, pitfalls catalogue) so an AI agent can run
-  it without inventing typography; `templates/project/` is a runnable scaffold (`python run_all.py`).
-- **Optional adapters** — an elevated Windows UI automation agent (for high-integrity CAD windows),
-  a headless GSCAD compute pipeline (`sscad64 → NSSlab64 → GSSAP`) with a shipped `GsGen.exe` that
-  borrows runtime DLLs from the local GSCAD install (no Visual Studio needed), and a headless
-  AutoCAD DWG → DXF → JSON extractor.
+structcad-toolkit 面向广厦 GSCAD / GSSAP 等结构计算软件的输出，提供从 GSSAP 文本解析、规范表格排版、施工图与深化图绘制、PDF 版面与图纸质量审计、计算新鲜度溯源，到 MCP 工具服务的完整工具链，并将结构设计交付物的固定流程、版式标准与常见问题固化为可执行的 AI 工作流（SKILL + workflow + templates）。
 
-> 本项目只包含工具代码，**不包含**任何商业软件（GSCAD / GSSAP / Revit / AutoCAD）的二进制或许可文件。
-> 用户基础环境只需要：**广厦 GSCAD + Autodesk Revit + AutoCAD + Python**。
+> 本仓库仅包含工具代码与通用模板，**不包含**任何商业软件（GSCAD / GSSAP / Revit / AutoCAD）的二进制文件、动态链接库或许可文件。使用本工具的基础环境为：广厦 GSCAD、Autodesk Revit、AutoCAD 及 Python。
 
 ---
 
-## 安装
+## 目录
+
+- [功能特性](#功能特性)
+- [环境要求与安装](#环境要求与安装)
+- [快速开始](#快速开始)
+- [质量复现体系](#质量复现体系)
+- [AI 标准工作流](#ai-标准工作流)
+- [计算新鲜度与溯源](#计算新鲜度与溯源)
+- [MCP 服务](#mcp-服务)
+- [仓库结构](#仓库结构)
+- [适配器](#适配器)
+- [环境变量](#环境变量)
+- [测试](#测试)
+- [设计说明与已知限制](#设计说明与已知限制)
+- [许可与合规](#许可与合规)
+
+---
+
+## 功能特性
+
+- **GSSAP 文本解析**：将定宽 GBK 报表解析为结构化 JSON 或 ReportLab 表格，支持键值块、多级表头合并、两行交错记录、`合计` 行回填与振型模态块处理。
+- **规范表格排版**：`Book.table` / `Book.kv_table` 自动将表格拉伸至版心满宽（A4 为 476.2pt），统一灰底表头、网格线、跨页重复表头及 `² ³` 字形回退。
+- **中文文档构建**：`report.Book` 提供封面、两遍构建的详细目录（点线连续、真实页码）、页眉页脚、标点禁则补丁与横向图页。
+- **工程图纸绘制**：`drawing` 模块提供标准图框与图签、三级尺寸轴网、墙体转角外延、梁板绘制、碰撞避让引注（`LabelPlacer`）、图例、指北针、比例尺与图面表格。
+- **PDF 版面与图纸质检**：`audit` / `qa` 检查文字互叠、越界、空白页、低文字页、页面填充率、标点禁则、目录页码，以及图纸图框越界、最小字号与图签字段完整性。
+- **计算新鲜度与溯源**：`provenance` 生成并复核 `run_manifest.json`，证明模型（`.prj/.gsp` 与新建模命令）与 9 个核心 GSSAP 输出均产生于本次建模开始时刻之后。
+- **MCP 工具服务**：以 stdio 方式实现 Model Context Protocol，提供 8 个工具，无需第三方 MCP SDK。
+- **AI 工作流标准**：`SKILL.md` 与 `workflow/01～10` 固化从资料解析到交付提交的完整流程；`templates/project/` 提供 02～06 五类可运行通用模板。
+- **可选适配器**：Windows 提权 UI 自动化代理、广厦 GSCAD 无头计算管线（随附 `GsGen.exe`，运行库自举）、AutoCAD DWG 无头提取。
+
+## 环境要求与安装
+
+基础环境：
+
+- Python ≥ 3.9
+- 广厦 GSCAD / GSSAP（正版授权，用于建模与计算）
+- Autodesk Revit、AutoCAD（用于图纸与深化设计）
+- 中文字体：默认自动查找 Windows 的 `simhei.ttf`、`simsun.ttc`、`simfang.ttf`、`simkai.ttf`；Linux / macOS 可通过环境变量 `STRUCTCAD_FONT_DIR` 指定字体目录（需包含同名 TTF，缺失时回退至 ReportLab 内置 CID 字体 `STSong-Light`）
+
+安装：
 
 ```bash
 git clone https://github.com/<your-name>/structcad-toolkit.git
 cd structcad-toolkit
-pip install -e .              # 或 pip install -r requirements.txt
-pip install -e ".[cad]"       # 可选：AutoCAD DWG/DXF 提取需要 ezdxf
+pip install -e .                 # 或 pip install -r requirements.txt
+pip install -e ".[cad]"          # 可选：AutoCAD DWG/DXF 提取（ezdxf）
+pip install -e ".[uia]"          # 可选：Windows UI 自动化代理（pillow）
 ```
 
-依赖：Python ≥ 3.9、`reportlab`、`pymupdf`、`python-docx`；Windows UI 适配器另需 `pillow`；
-DWG 提取适配器另需 `ezdxf`。
+核心依赖：`reportlab`、`pymupdf`、`python-docx`。
 
-中文字体：默认自动查找 Windows 的 `simhei.ttf / simsun.ttc / simfang.ttf / simkai.ttf`；
-Linux / macOS 可通过环境变量 `STRUCTCAD_FONT_DIR=/path/to/fonts` 指定字体目录
-（需包含同名 TTF，找不到时回退到 ReportLab 内置 CID 字体 `STSong-Light`）。
+## 快速开始
 
-## 快速开始（CLI）
+### 命令行
 
 ```bash
-# 1) 审计 PDF 版面（互叠 / 空白页 / 填充率 / 标点禁则 / 目录页码）
+# 1) PDF 版面审计（互叠 / 越界 / 空白页 / 填充率 / 标点禁则 / 目录页码）
 python -m structcad audit out/02_计算书.pdf --toc 1
 python -m structcad audit out/02_计算书.pdf --toc 1 --json > audit.json
-# 图纸专项检查（不出图框 / 字号下限 / 图签字段）
+
+# 2) 图纸专项检查（不出图框 / 字号下限 / 图签字段）
 python -m structcad audit out/04_施工图.pdf --sheet --min-font 4.5
 
-# 2) 解析 GSSAP 文本输出为 JSON
+# 3) 解析 GSSAP 文本输出为 JSON
 python -m structcad parse examples/gssap_sample.txt -o sample.json
 
-# 3) 渲染 PDF 页面 / 局部放大图
+# 4) 渲染 PDF 页面或局部放大图
 python -m structcad render out/02_计算书.pdf --pages 1,2 --dpi 110 --out renders
 python -m structcad render out/02_计算书.pdf --pages 13 --dpi 170 --clip 0.14,0.10,0.48,0.36 --out renders
 
-# 4) 提取 Word 审阅意见（文字 + 截图，按正文顺序）
+# 5) 提取 Word 审阅意见（文字与截图，按正文顺序）
 python -m structcad docx review.docx --out review_out
 
-# 5) 页面文字预览
+# 6) 页面文字预览
 python -m structcad outline out/02_计算书.pdf
 
-# 6) 计算新鲜度：生成 / 复核 run_manifest.json（本轮重建模型 + 新算 GSSAP 的证据）
+# 7) 计算新鲜度：生成与复核 run_manifest.json
 python -m structcad manifest C:\GSCAD\PRJ\T_Tower\Tower.prj --since 1766100000 --metrics metrics.json
 python -m structcad verify C:\GSCAD\PRJ\T_Tower\run_manifest.json
 
-# 7) 标准 QA 门禁（按 qa_spec.json 批量检查，可同时复核 provenance）
+# 8) 标准 QA 门禁（按 qa_spec.json 批量检查，可同时复核 provenance）
 python -m structcad qa qa_spec.json
 
-# 8) 启动 MCP stdio 服务
+# 9) 启动 MCP stdio 服务
 python -m structcad mcp
 
-# 9) 运行可运行项目模板（生成计算书 + A2 图纸 + 门禁）
+# 10) 运行通用项目模板（生成 02～06 五件 PDF 并执行门禁）
 python templates/project/run_all.py
 ```
 
-## AI 标准工作流（推荐用法）
-
-安装好三款软件（广厦 GSCAD/GSSAP、Autodesk Revit、AutoCAD）+ Python 并 `pip install -e .` 后，
-让 AI 代理按下面的固定流程执行即可，无需临场设计版式：
-
-1. AI 读取 [`SKILL.md`](SKILL.md)（含 frontmatter 的 skill 定义，可直接作为 AI Skill 使用）与 `workflow/`；
-2. Phase 0 环境自检：`python adapters/gscad/prepare_gsgen.py`（从本机 GSCAD 复制运行库到随附
-   `GsGen.exe` 旁）、启动提权 UI 代理、确认许可；
-3. 复制 `templates/project/` 为项目目录，用 `adapters/autocad/dwg_extract.py` 把赛题 DWG 转成
-   `plan_raw.json`，再把图纸/地勘/模型参数整理进 `project.json`、`data/*.json`；
-4. 按 Phase 0～7 执行：建模前记录 `since` → 用 GsGen 从零重建模型（新的 `gsgen_*.cmd`）→
-   **本次重新运行 GSSAP**（结构红线全过 + `run_manifest.json` `fresh_ok=True`，即 `outputs_ok` 且
-   `model_ok`）→ 依次生成 02/03/04/05/06/01 → 每件过 `python -m structcad qa qa_spec.json`
-   → 170dpi 放大目检 → 修根因 → 重新生成；
-5. 所有版式规则（版心 476.2pt、满宽表格、目录点线、禁则、图框/图签/轴网/箭头引注）与
-   数值门禁（互叠 0、空白 0、低填充 0、禁则 0、目录页码 0 错误、provenance PASS）已内置，
-   不依赖人工调参。
-
-> 说明：仓库提供的是 **工具 + 标准 + 模板 + 门禁**。项目数据（图纸、地勘、模型、GSSAP 输出）
-> 必须由 AI 从赛题资料中提取或由用户提供，且计算结果必须由本机**本次重新计算**得到；
-> AI 不能凭空生成工程数据，也不能复用历史工程的输出。
-
-### 质量复现：表格标准 / 图准确 / 排版规范
-
-| 维度 | 自动保证（生成代码） | 机器门禁 |
-| --- | --- | --- |
-| 表格标准 | `Book.table` / `Book.kv_table` 自动满宽 476.2pt；`Book.gssap` 解析 GSSAP 文本为规范表（复合表头/合计行/自动缩字号/跨页重复表头）；`canvas_table` 表头灰底、换行、`²³` 切宋体 | 单测断言列宽和 = 476.2pt；版面 `audit` |
-| 图准确 | `frame_sheet` / `axis_grid` / `wall_rects` / `draw_walls|beams|slabs` / `LabelPlacer`（文字外置 + 箭头避让 + 不白底盖图）/ `legend_frame` / `north` / `scalebar` / `inner_frame_rect` | `qa` 的 `sheet`：`frame_overflow=0`、`font_small=0`、`titleblock=[]`；`overlap=0` |
-| 排版规范 | `report.Book` 两遍构建详细目录点线 + 真实页码、禁则补丁、页眉页脚、`land_fig`；补白规则 | `qa`：`overlap/offpage/blank/text_low/fill_low/kinsoku/toc/min_pages` |
-
-逐项对照（标准 → 代码 → 门禁 → 模板示例）见 [`workflow/10_quality_map.md`](workflow/10_quality_map.md)；
-[`templates/project/`](templates/project/) 提供 02～06 五个可运行通用模板（`gen_calc.py`、`gen_foundation.py`、`gen_sheet.py`、`gen_deepening.py`、`gen_questions.py`），只含通用骨架与示例数据，AI 只填本项目数据与文字。
-
-### Python API 示例
+### 示例代码
 
 ```python
-from structcad import report, gssap, audit
+from structcad import report, audit
 
-# 生成一份带目录、满宽表格、GSSAP 解析表格的 PDF
 bk = report.Book("out/demo.pdf", title="示例计算书", header="示例工程  计算书")
 bk.cover([("示例计算书", 24, report.HEI)], [("结构计算", 14, report.SONG)], "2026")
 bk.h1("1  结构总信息")
 bk.p("以下数据来自 GSSAP 输出，已自动整理为规范表格。")
+bk.kv_table([("结构形式", "剪力墙结构"), ("抗震设防烈度", "6 度（0.05g）")])
 with open("examples/gssap_sample.txt", "rb") as f:
     bk.gssap(f.read().decode("gbk", "replace"))
 bk.build()
 
-# 自动审计
 res = audit.audit_all("out/demo.pdf", toc_pages=1)
 print(audit.format_report(res))
 ```
 
-完整可运行示例见 [`examples/make_demo.py`](examples/make_demo.py)。
+完整示例见 [`examples/make_demo.py`](examples/make_demo.py)。
 
-### 新鲜度 / 溯源示例
+## 质量复现体系
+
+本工具的目标是让**新项目的新内容**自动达到统一的质量标准，而非复现历史项目的文章或脚本。质量标准分为三个维度，均对应生成代码与机器门禁，逐项对照见 [`workflow/10_quality_map.md`](workflow/10_quality_map.md)。
+
+| 维度 | 自动保证（生成代码） | 机器门禁 |
+| --- | --- | --- |
+| 表格标准 | `Book.table` / `Book.kv_table` 自动满宽 476.2pt；`Book.gssap` 解析 GSSAP 文本为规范表（复合表头、合计行、自动缩字号、跨页重复表头）；`canvas_table` 灰底表头、自动换行、`²³` 切宋体 | 单元测试断言列宽和为 476.2pt；版面审计 |
+| 图准确 | `frame_sheet` 标准图框与图签；`axis_grid` 三级尺寸与错列轴号；`wall_rects` 转角外延；`draw_walls / draw_beams / draw_slabs`；`LabelPlacer` 碰撞避让与箭头引注；`legend_frame / north / scalebar`；`inner_frame_rect` 内框边界 | `qa` 的 `sheet` 检查：`frame_overflow = 0`、`font_small = 0`（默认 < 4.5pt）、`titleblock` 字段齐全；`overlap = 0` |
+| 排版规范 | `report.Book` 两遍构建详细目录（点线连续、真实页码）、标点禁则补丁、页眉页脚、横向图页 | `qa`：`overlap / offpage / blank / text_low / fill_low / kinsoku / toc / min_pages` |
+
+`templates/project/` 提供五个可运行通用模板，仅含骨架代码与示例数据：
+
+| 模板 | 交付物 | 演示要点 |
+| --- | --- | --- |
+| `gen_calc.py` | 02 计算书 | 满宽键值表、GSSAP 表格化、横向图页、指标汇总表 |
+| `gen_foundation.py` | 03 基础计算书 | 岩土层表、承台验算表、横向桩位布置图 |
+| `gen_sheet.py` | 04 施工图（A2） | 结构设计总说明、墙柱平法平面、`LabelPlacer` 引注、墙柱表、图例 |
+| `gen_deepening.py` | 05 深化设计图（A2） | 预制构件布置、节点引注、构件表、节点构造表 |
+| `gen_questions.py` | 06 思考题解答 | 每题“分析过程 + 标准表 + 结论” |
+
+## AI 标准工作流
+
+安装三款基础软件与 Python 并安装本仓库后，AI 代理按 [`SKILL.md`](SKILL.md) 的 Phase 0～7 顺序执行：
+
+1. **Phase 0 环境自检**：运行 `python adapters/gscad/prepare_gsgen.py` 从本机 GSCAD 复制 `GsGen.exe` 运行库；启动提权 UI 代理；确认软件许可；新建空项目目录（禁止复用旧工程脚本、中间数据与模型）。
+2. **Phase 1 资料解析**：用 `adapters/autocad/dwg_extract.py` 将赛题 DWG 无头转换为 DXF 并提取图层、文字、线、多段线、块参照，整理为 `project.json` 与 `data/*.json`。
+3. **Phase 2 建模**：记录建模开始时刻 `since`，使用 `adapters/gscad/model.py` 与 `GsGen.exe` 从零生成 `.prj/.gsp` 及新的 `gsgen_*.cmd`。
+4. **Phase 3 计算与溯源**：运行无头 GSSAP 计算，生成 `run_manifest.json`；`fresh_ok = outputs_ok and model_ok` 必须为 `True`，并满足结构红线（位移角、周期比、剪重比、刚重比、刚度比、轴压比、超筋超限警告为 0）。
+5. **Phase 4 交付物生成**：基于通用模板与标准函数依次生成 02～06 与 01 模型备份 ZIP。
+6. **Phase 5 自动门禁**：执行 `python -m structcad qa qa_spec.json`，覆盖版面检查、图纸 `sheet` 检查与 `provenance` 溯源复核。
+7. **Phase 6 目检迭代**：以 170dpi 渲染放大图进行视觉复核，按根因修改生成脚本并重新生成。
+8. **Phase 7 打包提交**：核对命名、页数、张数与提交范围。
+
+流程细则位于 `workflow/`：
+
+| 文档 | 内容 |
+| --- | --- |
+| `01_modeling.md` | 资料解析、建模标准、参数与模型自检 |
+| `02_compute.md` | 无头计算、完成证据、新鲜度溯源、结构红线、模型备份 |
+| `03_calc_book.md` | 计算书章节结构、版式规范、图表规则、补白策略 |
+| `04_foundation.md` | 基础计算书正文与 A2 附图标准 |
+| `05_drawings.md` | 施工图制图标准、标注避让算法与自检清单 |
+| `06_deepening.md` | 深化设计图几何正确性、标注与自检清单 |
+| `07_questions.md` | 思考题答题框架与版式 |
+| `08_qa_gates.md` | 自动门禁、目检清单与迭代环 |
+| `09_lessons_learned.md` | 常见问题目录（症状 → 根因 → 修法） |
+| `10_quality_map.md` | 质量复现对照表（标准 → 代码 → 门禁 → 模板） |
+
+## 计算新鲜度与溯源
+
+每次交付必须由本机从零重建模型并重新运行 GSSAP，不得复用历史模型或历史输出。`structcad.provenance` 以 schema `structcad-run-manifest/2` 生成 `run_manifest.json`：
+
+- **输出新鲜度（`outputs_ok`）**：9 个核心 GSSAP 输出（`_结构信息.txt`、`_周期和地震作用.txt`、`_结构位移.txt`、`_水平力效应验算.txt`、`_超筋超限警告.txt`、`_梁柱坐标.txt`、`_调整后基本组合内力.txt`、`_墙柱底内力包络.txt`、`_gsp_design.db`）全部存在、非空，且修改时间晚于 `since`。
+- **模型新鲜度（`model_ok`）**：`.prj`、`.gsp` 存在、非空且修改时间晚于 `since`，并且至少存在一个写于 `since` 之后的 `gsgen_*.cmd`。
+- **综合结论**：`fresh_ok = outputs_ok and model_ok`；清单同时记录模型文件与输出的 SHA-256、指标与 QA 报告。
+- **复核**：`verify_manifest` 检查 schema、`fresh_ok`、`model_ok`、文件存在性、非空、哈希一致性与时间戳；旧版 `/1` 清单直接判定失败。
 
 ```python
 import time
@@ -153,19 +183,18 @@ from structcad import provenance
 
 since = time.time()                      # 运行 GsGen 建模之前记录
 # ... GsGen 从零重建 .prj/.gsp（产生新的 gsgen_*.cmd）...
-# ... 运行 compute.run_gssap(prj) ...
+# ... compute.run_gssap(prj) ...
 man = provenance.create_manifest(prj, since=since, metrics=metrics)
-# fresh_ok = outputs_ok and model_ok：旧模型只重跑计算会得到 model_ok=False
 assert man["fresh_ok"], "输出或模型不是本轮产生的，禁止出图"
-
 rep = provenance.verify_manifest(man["manifest_path"])
-print(provenance.format_report(rep))     # provenance: PASS / FAIL
+print(provenance.format_report(rep))
 ```
 
-## MCP 工具服务
+在 `qa_spec.json` 顶层配置 `"provenance": {"manifest": "run_manifest.json"}` 后，QA 门禁会同时复核上述条件。
 
-`python -m structcad mcp` 在 stdio 上实现 MCP（JSON-RPC 2.0，换行分隔），无需额外 SDK。
-客户端配置示例（Trae / Cursor / Claude Desktop 等支持 stdio MCP 的环境）：
+## MCP 服务
+
+`python -m structcad mcp` 在标准输入输出上实现 MCP（JSON-RPC 2.0，换行分隔），无需额外 SDK。客户端配置示例：
 
 ```json
 {
@@ -181,75 +210,82 @@ print(provenance.format_report(rep))     # provenance: PASS / FAIL
 
 | 工具 | 作用 | 主要参数 |
 | --- | --- | --- |
-| `pdf_audit` | PDF 版面全套审计，返回 JSON（overlap / blank / fill / kinsoku / toc） | `pdf`, `toc_pages?`, `fill_low?` |
-| `pdf_render` | 渲染页面或裁剪区域为 PNG；或仅列出页面文字预览 | `pdf`, `pages?`, `out_dir?`, `dpi?`, `clip?`, `outline_only?` |
-| `gssap_parse` | 解析 GSSAP 定宽文本为结构化 JSON（标题/键值/表格/合计行） | `path`, `encoding?`, `keep_modesum?` |
-| `docx_review` | 提取 `.docx` 审阅意见：段落顺序、内嵌图片、表格，并可导出图片 | `docx`, `out_dir?` |
-| `uia_agent` | 可选：调用提权 Windows UI 自动化代理（点击/键盘/截图/启动进程等） | `op`, `url?` + 各 op 参数 |
-| `gscad_compute` | 可选：对 `.prj` 运行无头 GSCAD 计算管线、收集指标，并以 `since` 生成 `run_manifest.json`；返回 `ok`（计算成功且 `fresh_ok`）、`fresh_ok`、`outputs_ok`、`model_ok`、`model`、`manifest` | `prj`, `timeout?`, `manifest_out?`, `since?`（建模前记录的 epoch/ISO；不传默认取调用时刻） |
-| `provenance_manifest` | 生成 `run_manifest.json`：哈希模型文件与 9 个核心 GSSAP 输出，判定输出是否存在/非空/晚于 `since`，且 `.prj/.gsp` 晚于 `since` 并有新 `gsgen_*.cmd`（旧模型复用 → `fresh_ok=False`） | `prj`, `since?`, `out?`, `note?` |
-| `provenance_verify` | 复核 `run_manifest.json`：schema `/2`、`fresh_ok`/`model_ok`、输出与模型仍存在、哈希未变、mtime ≥ `since`（拒绝旧结果/旧模型/事后替换） | `manifest` |
+| `pdf_audit` | PDF 版面审计（overlap / blank / fill / kinsoku / toc） | `pdf`, `toc_pages?`, `fill_low?`, `text_low_min?`, `ignore_low_pages?` |
+| `pdf_render` | 渲染页面或裁剪区域为 PNG；或列出页面文字预览 | `pdf`, `pages?`, `out_dir?`, `tag?`, `dpi?`, `clip?`, `outline_only?` |
+| `gssap_parse` | 解析 GSSAP 定宽文本为结构化 JSON | `path`, `encoding?`, `keep_modesum?` |
+| `docx_review` | 提取 `.docx` 审阅意见、内嵌图片与表格 | `docx`, `out_dir?` |
+| `uia_agent` | 调用提权 Windows UI 自动化代理 | `op`, `url?` 及各操作参数 |
+| `gscad_compute` | 运行无头 GSCAD 计算管线，收集指标并以 `since` 生成 `run_manifest.json` | `prj`, `timeout?`, `manifest_out?`, `since?` |
+| `provenance_manifest` | 生成 `run_manifest.json`，判定输出与模型是否均为本轮产生 | `prj`, `since?`, `out?`, `note?` |
+| `provenance_verify` | 复核 `run_manifest.json` | `manifest` |
 
 ## 仓库结构
 
-```
+```text
 structcad-toolkit/
-├─ SKILL.md                   # AI Skill 定义：8 阶段固定流程 + 5 道门禁 + 目检迭代环
-├─ AGENTS.md                  # 给 AI 编码代理的仓库须知
-├─ workflow/                  # 固定流程细则 01～10（建模/计算/计算书/基础/施工图/深化/思考题/门禁/踩坑/质量对照）
-├─ templates/project/         # 可运行通用模板（project.json + data + gen_calc/foundation/sheet/deepening/questions + qa_spec + run_all）
-├─ structcad/                 # 核心 Python 包（跨平台，仅依赖 Python + 三个 pip 包）
-│  ├─ gssap.py                #   GSSAP 文本解析 + ReportLab 表格流式对象
+├─ SKILL.md                   # AI Skill 定义：Phase 0～7 固定流程、质量红线与禁止事项
+├─ AGENTS.md                  # 面向 AI 编码代理的仓库须知
+├─ workflow/                  # 流程细则 01～10
+├─ templates/project/         # 可运行通用模板（project.json、data/、gen_*.py、qa_spec.json、run_all.py）
+├─ structcad/                 # 核心 Python 包
+│  ├─ gssap.py                #   GSSAP 文本解析与 ReportLab 表格流
 │  ├─ report.py               #   ReportLab 中文文档构建器（Book / 目录点线 / 禁则补丁）
-│  ├─ drawing.py              #   2D 结构绘图工具（图框/图签/轴网/墙梁板/LabelPlacer 避让引注/表格/图例）
-│  ├─ audit.py                #   PDF 版面质检（overlap/blank/fill/kinsoku/toc + font/frame/titleblock 图纸检查）
-│  ├─ qa.py                   #   标准 QA 门禁（按 spec 批量判定 PASS/FAIL，含 sheet 图纸检查与 provenance 复核）
-│  ├─ provenance.py           #   计算新鲜度/溯源（run_manifest.json 生成与复核）
+│  ├─ drawing.py              #   2D 结构绘图工具（图框 / 轴网 / 墙梁板 / LabelPlacer / 表格 / 图例）
+│  ├─ audit.py                #   PDF 版面与图纸质检
+│  ├─ qa.py                   #   标准 QA 门禁（版面 + sheet + provenance）
+│  ├─ provenance.py           #   计算新鲜度与溯源
 │  ├─ render.py               #   PDF 页面渲染与文字预览
 │  ├─ docx_review.py          #   Word 审阅意见提取
 │  ├─ mcp_server.py           #   MCP stdio 服务（8 个工具）
-│  └─ __main__.py             #   命令行入口（audit/render/outline/parse/docx/qa/manifest/verify/mcp/agent）
+│  ├─ _fitz.py                #   PyMuPDF 导入封装
+│  └─ __main__.py             #   命令行入口
 ├─ adapters/
 │  ├─ uia_agent/              # Windows 提权 UI 自动化代理（HTTP 127.0.0.1:8765）
-│  ├─ gscad/                  # 广厦 GSCAD 无头计算管线 + GsGen 客户端 + prepare_gsgen.py（运行库自举）
-│  └─ autocad/                # AutoCAD accoreconsole 无头 DWG→DXF→JSON 提取（dwg_extract.py）
+│  ├─ gscad/                  # 广厦 GSCAD 无头计算管线、GsGen 客户端与运行库自举脚本
+│  └─ autocad/                # AutoCAD accoreconsole 无头 DWG→DXF→JSON 提取
 ├─ examples/                  # 示例 GSSAP 文本与一键演示脚本
-├─ tests/                     # 冒烟测试（unittest：解析/排版/审计/门禁/模板/MCP/溯源）
+├─ tests/                     # 冒烟测试（unittest）
+├─ .github/workflows/tests.yml
 ├─ pyproject.toml / requirements.txt
+├─ README.md / README.en.md
 └─ LICENSE (MIT)
 ```
 
-## 适配器（可选，Windows）
+## 适配器
 
-- **`adapters/uia_agent`**：以最高权限运行的计划任务 + 本地 HTTP 代理，解决 Windows UIPI
-  下普通进程无法向高完整性窗口（GSCAD、GSSAP、Revit 等）发送点击/键盘的问题。
-  提供 `windows / screenshot / click / drag / key / type / paste / focus / spawn / run / kill` 等操作。
-  使用前在**管理员 PowerShell** 中运行：
-  ```powershell
-  .\adapters\uia_agent\ensure_agent.ps1
-  ```
-  然后 `python -m structcad agent ping` 或 `python -m structcad agent windows` 验证。
-  详见 [`adapters/uia_agent/README.md`](adapters/uia_agent/README.md)。
+适配器均为 Windows 专用，与核心包解耦；未启用时核心 CLI 与 MCP 服务仍可正常使用。
 
-- **`adapters/gscad`**：广厦 GSCAD 无头计算管线（`sscad64` 预处理 → `NSSlab64 /close` → `GSSap64 /c 1`，
-  隐藏桌面运行、进度证据判定完成、确定性清理进程、结果指标采集）与 `GsGen` 建模命令客户端。
-  需要本机安装正版广厦 GSCAD 并设置环境变量 `GSCAD_HOME`（默认 `C:\GSCAD`）。
-  **无需 Visual Studio**：仓库随附由 `gsgen/*.cs` 编译好的 `gsgen/bin/GsGen.exe`，首次使用运行
-  ```powershell
-  python adapters\gscad\prepare_gsgen.py
-  ```
-  脚本会从本机 GSCAD 安装目录复制 `GsData64.dll` 与 `Microsoft.VC90.MFC\mfc90*.dll` 到 `GsGen.exe` 旁
-  并打印 `READY`（仓库不随附 GSCAD DLL，`.gitignore` 已忽略这些 DLL）。
-  详见 [`adapters/gscad/README.md`](adapters/gscad/README.md)。
+### `adapters/uia_agent`
 
-- **`adapters/autocad`**：用本机 AutoCAD 的 `accoreconsole.exe` 无头把 `.dwg` 转为 `.dxf`，再用 `ezdxf`
-  提取图层、文字、直线、多段线、圆、块参照为 `plan_raw.json`，供 AI 映射为轴网/墙/梁/板/房间数据。
-  ```powershell
-  pip install -e ".[cad]"
-  python adapters\autocad\dwg_extract.py 平面图.dwg --out plan_raw.json --summary
-  ```
-  自动查找 `C:\Program Files\Autodesk\AutoCAD *\accoreconsole.exe`，也可用 `--acad-home` 或环境变量
-  `AUTOCAD_HOME` 指定。详见 [`adapters/autocad/README.md`](adapters/autocad/README.md)。
+以最高权限运行的计划任务与本地 HTTP 代理，用于在 Windows UIPI 下操作高完整性窗口（GSCAD、GSSAP、Revit 等）。提供 `windows / screenshot / click / drag / key / type / paste / focus / spawn / run / kill / procs` 等操作。使用前在管理员 PowerShell 中执行：
+
+```powershell
+.\adapters\uia_agent\ensure_agent.ps1
+python -m structcad agent ping
+```
+
+详见 [`adapters/uia_agent/README.md`](adapters/uia_agent/README.md)。
+
+### `adapters/gscad`
+
+广厦 GSCAD 无头计算管线（`sscad64` 预处理 → `NSSlab64 /close` → `GSSap64 /c 1`）、结果指标采集与 `GsGen` 建模客户端。需要本机安装正版广厦 GSCAD 并设置 `GSCAD_HOME`（默认 `C:\GSCAD`）。仓库随附由 `gsgen/*.cs` 编译的 `gsgen/bin/GsGen.exe`，无需 Visual Studio；首次使用执行：
+
+```powershell
+python adapters\gscad\prepare_gsgen.py
+```
+
+脚本会从本机 GSCAD 安装目录复制 `GsData64.dll` 与 `Microsoft.VC90.MFC\mfc90*.dll` 至 `GsGen.exe` 同目录并校验输出 `READY`。仓库不随附任何 GSCAD DLL。详见 [`adapters/gscad/README.md`](adapters/gscad/README.md)。
+
+### `adapters/autocad`
+
+通过本机 AutoCAD 的 `accoreconsole.exe` 将 DWG 无头转换为 DXF，再使用 `ezdxf` 提取图层、文字、直线、多段线、圆与块参照为 `plan_raw.json`：
+
+```powershell
+pip install -e ".[cad]"
+python adapters\autocad\dwg_extract.py 平面图.dwg --out plan_raw.json --summary
+```
+
+自动查找 `C:\Program Files\Autodesk\AutoCAD *\accoreconsole.exe`，也可通过 `--acad-home` 或环境变量 `AUTOCAD_HOME` 指定。详见 [`adapters/autocad/README.md`](adapters/autocad/README.md)。
 
 ## 环境变量
 
@@ -263,35 +299,34 @@ structcad-toolkit/
 | `STRUCTCAD_PYTHON` | 提权代理使用的 Python | `sys.executable` / `pythonw.exe` |
 | `GSCAD_HOME` | GSCAD 安装目录 | `C:\GSCAD` |
 | `STRUCTCAD_GSGEN` | `GsGen.exe` 路径 | `adapters/gscad/gsgen/bin/GsGen.exe` |
-| `STRUCTCAD_PRJ` | 激活许可时使用的 `.prj` | `GSCAD_HOME\PRJ` 下第一个 |
+| `STRUCTCAD_PRJ` | 激活许可时使用的 `.prj` | `GSCAD_HOME\PRJ` 下第一个 `.prj` |
 | `AUTOCAD_HOME` | AutoCAD 安装目录（`accoreconsole.exe` 所在） | 自动查找 `AutoCAD *` |
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
+python examples/make_demo.py
+python templates/project/run_all.py
+```
+
+CI（`.github/workflows/tests.yml`）在 `windows-latest` 与 `ubuntu-latest` 上对 Python 3.10、3.12 执行全量测试，安装命令为 `pip install -e ".[cad]"`。测试覆盖文本解析、文档构建与版面审计、图纸质量门禁、MCP 握手与工具调用、计算新鲜度与模型新鲜度、DXF 提取及模板全流程生成。
 
 ## 设计说明与已知限制
 
-- **新鲜度是硬门禁**：`structcad.provenance`（schema `structcad-run-manifest/2`）以 `since`（建模开始时刻）为基准，
-  同时检查：① 9 个核心 GSSAP 输出存在、非空、mtime 晚于 `since`（`outputs_ok`）；② `.prj/.gsp` 存在、非空、
-  mtime 晚于 `since`，且至少有一个 `gsgen_*.cmd` 写于 `since` 之后（`model_ok`，证明本轮用 GsGen 重建了模型）。
-  `fresh_ok = outputs_ok and model_ok`，并记录模型文件与输出的 SHA-256；`qa_spec.json` 配置
-  `"provenance": {"manifest": "run_manifest.json"}` 后，QA 门禁会复核这些条件（旧版 `/1` 清单直接 FAIL）。
-  这能阻止“旧模型 + 新计算”或复用旧输出，但**不能替代**正确的许可与真实的 GSCAD 运行——`fresh_ok=False`
-  时应检查 `compute.license_state()`、`model_ok` 与计算日志并重跑。
-- **`report.Book` 两遍构建**：第一遍生成带空页码的 PDF，再用 PyMuPDF 扫描各标题首次出现页，
-  第二遍写入真实页码；因此目录页码与正文一致，但生成耗时为普通构建的两倍。
-- **`gssap.py` 的列归属**按显示列宽（CJK=2、ASCII=1）最大重叠推断，适用于等宽文本报表；
-  若上游改了报表格式，可能需要调整 `build_table` / `parse_gssap` 的启发式规则。
-- **`audit.py` 的 overlap 检查**基于 PyMuPDF 的 span 包围盒，个别含全角括号/西文混排的标题
-  可能产生“包围盒相交但视觉不相交”的误报，需结合 `pdf_render` 放大目检确认。
-- **`audit_fill`** 以页面底部内容位置估算填充率，封面、目录等页面天然偏低，可按需设置阈值或排除。
-- **`uia_agent`** 仅限 Windows，且以高权限运行——请仅在受信任的本机环境使用，不要把 8765 端口暴露到公网。
-- **`adapters/gscad`** 依赖商业软件与许可，仓库不附带任何 GSCAD 二进制/DLL/许可文件
-  （`GsGen.exe` 为本仓库源码编译产物，运行所需的 `GsData64.dll`/MFC DLL 由 `prepare_gsgen.py`
-  从用户本机 GSCAD 复制）；`compute.ensure_license()` 中的云许可登录逻辑仅作示例，请按自己的许可方式调整。
-- **`adapters/autocad`** 需要本机安装 AutoCAD 与 `ezdxf`；`accoreconsole` 以 `/l en-US` 启动，
-  若本机语言包不同可改 `dwg_to_dxf()` 中的参数；提取结果是通用实体清单，图层→构件的语义映射
-  仍需按 `workflow/01_modeling.md` 完成。
-- 本工具链最初用于第九届全国大学生结构设计信息技术大赛（A 类）交付物制作，
-  覆盖计算书、基础计算书、平法施工图、深化设计图与思考题解答的生成与质检。
+- **新鲜度门禁**：`provenance` 以 `since` 为基准，同时校验 9 个输出与模型文件（`.prj/.gsp` 及新建 `gsgen_*.cmd`），可阻止“旧模型 + 新计算”或复用旧输出；该机制不能替代有效的软件许可与真实的 GSCAD 运行。`fresh_ok=False` 时应检查 `compute.license_state()`、`model_ok` 与计算日志。
+- **`report.Book` 两遍构建**：第一遍生成带空页码的 PDF，扫描标题实际页码后第二遍写入真实页码，生成耗时约为普通构建的两倍。
+- **GSSAP 解析启发式**：列归属按显示列宽（CJK 计 2、ASCII 计 1）最大重叠推断，适用于等宽文本报表；上游报表格式变更时需调整 `gssap.py` 规则。
+- **重叠检查误报**：`audit_overlap` 基于文本 span 包围盒，个别全角括号与西文混排标题可能产生包围盒相交但视觉不相交的误报，应结合 `render` 放大目检确认。
+- **填充率**：`audit_fill` 以页面底部内容位置估算，封面、目录等天然稀疏页可在 `qa_spec.json` 中显式豁免。
+- **UI 代理安全**：`uia_agent` 仅限 Windows 且以高权限运行，仅应在受信任的本机环境使用，不应将 8765 端口暴露到公网。
+- **商业软件与许可**：`adapters/gscad` 依赖商业软件与授权，仓库不附带任何 GSCAD 二进制、DLL 或许可文件；`compute.ensure_license()` 中的云许可登录逻辑仅作示例。
+- **AutoCAD 语言包**：`accoreconsole` 默认以 `/l en-US` 启动，若本机语言包不同需调整 `dwg_to_dxf()` 参数；提取结果为通用实体清单，图层到构件的语义映射需按 `workflow/01_modeling.md` 完成。
 
-## 许可
+## 许可与合规
 
-[MIT](LICENSE)
+本项目基于 [MIT](LICENSE) 许可开源。
+
+- 请遵守广厦软件及相关商业软件许可协议，不得将 GSCAD 的二进制文件、DLL 或授权文件提交到本仓库；
+- 仓库随附的 `GsGen.exe` 为本仓库源码（`adapters/gscad/gsgen/*.cs`）的编译产物，运行所需运行库由用户从本机 GSCAD 复制；
+- 本工具链最初用于第九届全国大学生结构设计信息技术大赛（A 类）交付物制作，覆盖计算书、基础计算书、平法施工图、深化设计图与思考题解答的生成与质检。
