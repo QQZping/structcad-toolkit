@@ -12,10 +12,35 @@
       "min_pages": 4
     },
     {
+      "name": "03_基础计算书.pdf",
+      "path": "out/03_基础计算书.pdf",
+      "toc_pages": 1,
+      "min_pages": 4
+    },
+    {
       "name": "04_施工图_模板图.pdf",
       "path": "out/04_施工图_模板图.pdf",
       "fill_low": 0.30,
-      "min_pages": 1
+      "min_pages": 2,
+      "sheet": {
+        "min_font": 4.5,
+        "pages": [1, 2]
+      }
+    },
+    {
+      "name": "05_深化设计图_模板图.pdf",
+      "path": "out/05_深化设计图_模板图.pdf",
+      "fill_low": 0.30,
+      "min_pages": 1,
+      "sheet": {
+        "min_font": 4.5
+      }
+    },
+    {
+      "name": "06_思考题解答.pdf",
+      "path": "out/06_思考题解答.pdf",
+      "toc_pages": 1,
+      "min_pages": 3
     }
   ]
 }

@@ -18,6 +18,11 @@
 
 ## 2. 建模（广厦 GSCAD）
 
+### 2.0 开始前：记录 `since`，从零重建工程
+- 在运行任何 GsGen 命令**之前**记录 `since = time.time()`（后续 `create_manifest(prj, since=since)` 与 QA 溯源门禁共用这一个时刻）；
+- 工程建在新目录（或清空旧 `.prj/.gsp`）；**禁止**沿用旧工程模型只重跑计算，禁止复制旧工程的 `scripts/`、`work/`、`out/`；
+- 本轮必须由 `adapters/gscad/model.py` 写出**新的 `gsgen_*.cmd`** 并运行 `GsGen.exe`，使 `.prj/.gsp` 修改时间晚于 `since`；否则 `provenance` 的 `model_ok=False`，门禁必 FAIL。
+
 ### 2.1 标准层归并
 - 35 自然层可归并为 8 个标准层：首层 / 2F～4F / 5F～32F / 33F / 屋面层 / 构架层等；
 - 归并只合并“层高、墙厚、板厚、混凝土强度、荷载相同”的楼层；任何一项不同必须单独建层。
@@ -45,6 +50,7 @@
 - [ ] 材料等级逐标准层正确
 - [ ] 荷载：恒/活/风/地震参数与任务书一致；楼梯、隔墙折算已加
 - [ ] 无孤立构件、无重叠墙段、无零长度构件
+- [ ] `since` 在建模前记录；`.prj/.gsp` 已由本轮 GsGen 更新，且新增了本轮 `gsgen_*.cmd`（`model_ok=True`）
 - [ ] 保存并记录 `gsgen_*.cmd` 与模型备份（供 01 zip）
 
 ## 4. 失败模式

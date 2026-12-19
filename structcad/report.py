@@ -496,9 +496,33 @@ class Book:
         for i in range(0, len(lines), chunk):
             self.story.append(Preformatted("\n".join(lines[i:i + chunk]) or " ", self.S["mono"]))
 
-    def table(self, rows, widths=None, header_rows=1, align="CENTER", font_size=8.2, gray_header=True, fs=None):
-        """rows: list of lists of str (or flowables)."""
+    def body_width(self):
+        """usable text width in points (476.2pt on A4 with 22mm/20mm side margins)."""
+        return self.pagesize[0] - 22 * mm - 20 * mm
+
+    def kv_table(self, pairs, fs=7.5):
+        """standard 4-column 项目/取值 table (full body width, gray header, repeat header)."""
         self._close_land()
+        from . import gssap as gf
+        self.story.append(gf.kv_flow(list(pairs), self.body_width(), fs=fs))
+        self.space(3)
+
+    def table(self, rows, widths=None, header_rows=1, align="CENTER", font_size=8.2, gray_header=True, fs=None,
+              full_width=True):
+        """rows: list of lists of str (or flowables).
+
+        When ``full_width`` is True (default) the columns are scaled to fill the whole body
+        width (476.2pt on A4), so every standard table is flush with both margins.
+        """
+        self._close_land()
+        body = self.body_width()
+        if full_width and rows:
+            ncols = max(len(r) for r in rows)
+            if widths is None:
+                widths = [body / ncols] * ncols
+            else:
+                tot = float(sum(widths)) or 1.0
+                widths = [w * body / tot for w in widths]
         if fs is not None:
             cs = ParagraphStyle("cs", fontName=SONG, fontSize=fs, leading=fs * 1.35, wordWrap="CJK")
             ch = ParagraphStyle("ch", fontName=HEI, fontSize=fs, leading=fs * 1.35, alignment=TA_CENTER, wordWrap="CJK")

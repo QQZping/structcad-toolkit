@@ -51,7 +51,8 @@ python adapters\gscad\pipeline.py C:\GSCAD\PRJ\T_Tower\Tower.prj --timeout 300 -
 python adapters\gscad\results.py  C:\GSCAD\PRJ\T_Tower\Tower.prj metrics.json
 ```
 
-通过 MCP：工具 `gscad_compute`，参数 `prj`、`timeout`。
+通过 MCP：工具 `gscad_compute`，参数 `prj`、`timeout`、`manifest_out`、`since`（`since` 为建模前记录的
+开始时刻；不传时默认取调用时刻，模型早于该时刻会 `model_ok=False`）。
 
 ## 管线步骤说明
 
@@ -86,20 +87,26 @@ python adapters\gscad\prepare_gsgen.py
 
 ## 新鲜度与溯源（必须）
 
-每次交付前必须**重新运行 GSSAP**，不得复用历史输出：
+每次交付前必须**从零重建模型并重新运行 GSSAP**，不得复用历史模型或历史输出：
 
 ```python
 import time, compute
 from structcad import provenance
-since = time.time()                      # 计算开始时刻
+since = time.time()                      # 建模开始时刻：必须在 GsGen 建模之前记录
+# ... 用 model.Model 写 gsgen_*.cmd 并调用 GsGen.exe 从零生成 .prj/.gsp ...
 res = compute.run_gssap(prj, timeout=300)
 man = provenance.create_manifest(prj, since=since, metrics=res["metrics"])
-assert man["fresh_ok"], "GSSAP outputs are stale/missing — rerun compute"
+assert man["fresh_ok"], "model or GSSAP outputs are stale — rebuild model / rerun compute"
 ```
 
-`run_manifest.json` 记录模型文件哈希、9 个核心输出文件的存在/大小/修改时间/哈希、指标与 QA 报告；
+`run_manifest.json`（schema `structcad-run-manifest/2`）记录：
+- `outputs_ok`：9 个核心输出文件存在、非空、mtime ≥ `since`；
+- `model_ok`：`.prj/.gsp` 存在、非空、mtime ≥ `since`，且至少有一个 `gsgen_*.cmd` 写于 `since` 之后；
+- `fresh_ok = outputs_ok and model_ok`，以及模型文件与输出的 SHA-256、指标与 QA 报告。
+
 `provenance.verify_manifest()`（或 `python -m structcad verify run_manifest.json`）会在 QA 门禁中
-再次校验输出未被替换、修改时间晚于本次开始时刻。
+再次校验输出与模型未被替换、修改时间晚于本次开始时刻、且本轮确有新建模命令；旧模型只重跑计算会得到
+`model_ok=False` 并直接 FAIL。
 
 ## 许可与合规
 

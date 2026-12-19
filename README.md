@@ -10,10 +10,19 @@ A toolkit for Chinese structural calculation deliverables:
 - **ReportLab CJK book builder** — A4/landscape engineering documents with running header/footer,
   cover, detailed TOC with dot leaders and real page numbers, kinsoku (禁则) handling, full-width tables.
 - **PDF layout QA** — automated checks for text overlap/out-of-bounds, blank or low-text pages,
-  page fill ratio, kinsoku violations, and TOC printed-vs-actual page mismatches.
+  page fill ratio, kinsoku violations, and TOC printed-vs-actual page mismatches. Optional drawing-sheet
+  checks (`--sheet` / `qa_spec` `"sheet"`): border containment (`frame_overflow`), minimum font size
+  (`font_small`, default 4.5pt) and title-block field presence (`titleblock`).
+- **Quality layer (tables / drawings / layout)** — `Book.table` & `Book.kv_table` auto-stretch every
+  table to the 476.2pt body width; `drawing.LabelPlacer` places callouts outside geometry with arrows
+  and collision avoidance; `templates/project/` ships five generic generators (02/03/04/05/06) so new
+  content gets the same table/drawing/layout standards without copying old project scripts.
+  See [`workflow/10_quality_map.md`](workflow/10_quality_map.md).
 - **Provenance / freshness gate** — `run_manifest.json` hashes the model files and the 9 core GSSAP
-  outputs, and proves every output was written *after* the compute start time (`since`). The QA gate
-  re-verifies existence / non-empty / mtime / SHA-256, so stale or copied results can never pass.
+  outputs, and proves *both* the model (`.prj/.gsp` rebuilt after `since` with a new `gsgen_*.cmd`)
+  and every output were produced *after* the modeling start time (`since`). `fresh_ok = outputs_ok
+  and model_ok`; the QA gate re-verifies existence / non-empty / mtime / SHA-256, so stale outputs
+  or an old model reused with a new compute can never pass.
 - **MCP server** — exposes the above as Model Context Protocol tools (`pdf_audit`, `pdf_render`,
   `gssap_parse`, `docx_review`, `provenance_manifest`, `provenance_verify`, plus optional Windows
   adapters `uia_agent`, `gscad_compute`).
@@ -52,6 +61,8 @@ Linux / macOS 可通过环境变量 `STRUCTCAD_FONT_DIR=/path/to/fonts` 指定�
 # 1) 审计 PDF 版面（互叠 / 空白页 / 填充率 / 标点禁则 / 目录页码）
 python -m structcad audit out/02_计算书.pdf --toc 1
 python -m structcad audit out/02_计算书.pdf --toc 1 --json > audit.json
+# 图纸专项检查（不出图框 / 字号下限 / 图签字段）
+python -m structcad audit out/04_施工图.pdf --sheet --min-font 4.5
 
 # 2) 解析 GSSAP 文本输出为 JSON
 python -m structcad parse examples/gssap_sample.txt -o sample.json
@@ -66,7 +77,7 @@ python -m structcad docx review.docx --out review_out
 # 5) 页面文字预览
 python -m structcad outline out/02_计算书.pdf
 
-# 6) 计算新鲜度：生成 / 复核 run_manifest.json（本次 GSSAP 新算的证据）
+# 6) 计算新鲜度：生成 / 复核 run_manifest.json（本轮重建模型 + 新算 GSSAP 的证据）
 python -m structcad manifest C:\GSCAD\PRJ\T_Tower\Tower.prj --since 1766100000 --metrics metrics.json
 python -m structcad verify C:\GSCAD\PRJ\T_Tower\run_manifest.json
 
@@ -90,8 +101,9 @@ python templates/project/run_all.py
    `GsGen.exe` 旁）、启动提权 UI 代理、确认许可；
 3. 复制 `templates/project/` 为项目目录，用 `adapters/autocad/dwg_extract.py` 把赛题 DWG 转成
    `plan_raw.json`，再把图纸/地勘/模型参数整理进 `project.json`、`data/*.json`；
-4. 按 Phase 0～7 执行：建模 → **本次重新运行 GSSAP**（结构红线全过 + `run_manifest.json`
-   `fresh_ok=True`）→ 依次生成 02/03/04/05/06/01 → 每件过 `python -m structcad qa qa_spec.json`
+4. 按 Phase 0～7 执行：建模前记录 `since` → 用 GsGen 从零重建模型（新的 `gsgen_*.cmd`）→
+   **本次重新运行 GSSAP**（结构红线全过 + `run_manifest.json` `fresh_ok=True`，即 `outputs_ok` 且
+   `model_ok`）→ 依次生成 02/03/04/05/06/01 → 每件过 `python -m structcad qa qa_spec.json`
    → 170dpi 放大目检 → 修根因 → 重新生成；
 5. 所有版式规则（版心 476.2pt、满宽表格、目录点线、禁则、图框/图签/轴网/箭头引注）与
    数值门禁（互叠 0、空白 0、低填充 0、禁则 0、目录页码 0 错误、provenance PASS）已内置，
@@ -100,6 +112,17 @@ python templates/project/run_all.py
 > 说明：仓库提供的是 **工具 + 标准 + 模板 + 门禁**。项目数据（图纸、地勘、模型、GSSAP 输出）
 > 必须由 AI 从赛题资料中提取或由用户提供，且计算结果必须由本机**本次重新计算**得到；
 > AI 不能凭空生成工程数据，也不能复用历史工程的输出。
+
+### 质量复现：表格标准 / 图准确 / 排版规范
+
+| 维度 | 自动保证（生成代码） | 机器门禁 |
+| --- | --- | --- |
+| 表格标准 | `Book.table` / `Book.kv_table` 自动满宽 476.2pt；`Book.gssap` 解析 GSSAP 文本为规范表（复合表头/合计行/自动缩字号/跨页重复表头）；`canvas_table` 表头灰底、换行、`²³` 切宋体 | 单测断言列宽和 = 476.2pt；版面 `audit` |
+| 图准确 | `frame_sheet` / `axis_grid` / `wall_rects` / `draw_walls|beams|slabs` / `LabelPlacer`（文字外置 + 箭头避让 + 不白底盖图）/ `legend_frame` / `north` / `scalebar` / `inner_frame_rect` | `qa` 的 `sheet`：`frame_overflow=0`、`font_small=0`、`titleblock=[]`；`overlap=0` |
+| 排版规范 | `report.Book` 两遍构建详细目录点线 + 真实页码、禁则补丁、页眉页脚、`land_fig`；补白规则 | `qa`：`overlap/offpage/blank/text_low/fill_low/kinsoku/toc/min_pages` |
+
+逐项对照（标准 → 代码 → 门禁 → 模板示例）见 [`workflow/10_quality_map.md`](workflow/10_quality_map.md)；
+[`templates/project/`](templates/project/) 提供 02～06 五个可运行通用模板（`gen_calc.py`、`gen_foundation.py`、`gen_sheet.py`、`gen_deepening.py`、`gen_questions.py`），只含通用骨架与示例数据，AI 只填本项目数据与文字。
 
 ### Python API 示例
 
@@ -128,10 +151,12 @@ print(audit.format_report(res))
 import time
 from structcad import provenance
 
-since = time.time()                      # 启动 GSCAD 之前记录
+since = time.time()                      # 运行 GsGen 建模之前记录
+# ... GsGen 从零重建 .prj/.gsp（产生新的 gsgen_*.cmd）...
 # ... 运行 compute.run_gssap(prj) ...
 man = provenance.create_manifest(prj, since=since, metrics=metrics)
-assert man["fresh_ok"], "输出不是本次新算的，禁止出图"
+# fresh_ok = outputs_ok and model_ok：旧模型只重跑计算会得到 model_ok=False
+assert man["fresh_ok"], "输出或模型不是本轮产生的，禁止出图"
 
 rep = provenance.verify_manifest(man["manifest_path"])
 print(provenance.format_report(rep))     # provenance: PASS / FAIL
@@ -161,9 +186,9 @@ print(provenance.format_report(rep))     # provenance: PASS / FAIL
 | `gssap_parse` | 解析 GSSAP 定宽文本为结构化 JSON（标题/键值/表格/合计行） | `path`, `encoding?`, `keep_modesum?` |
 | `docx_review` | 提取 `.docx` 审阅意见：段落顺序、内嵌图片、表格，并可导出图片 | `docx`, `out_dir?` |
 | `uia_agent` | 可选：调用提权 Windows UI 自动化代理（点击/键盘/截图/启动进程等） | `op`, `url?` + 各 op 参数 |
-| `gscad_compute` | 可选：对 `.prj` 运行无头 GSCAD 计算管线、收集指标，并自动以运行开始时刻为 `since` 生成 `run_manifest.json`；返回 `fresh_ok` 与 `manifest` | `prj`, `timeout?`, `manifest_out?` |
-| `provenance_manifest` | 生成 `run_manifest.json`：哈希模型文件与 9 个核心 GSSAP 输出，判定是否存在/非空/晚于 `since` | `prj`, `since?`, `out?`, `note?` |
-| `provenance_verify` | 复核 `run_manifest.json`：输出仍存在、哈希未变、mtime ≥ `since`（拒绝旧结果/事后替换） | `manifest` |
+| `gscad_compute` | 可选：对 `.prj` 运行无头 GSCAD 计算管线、收集指标，并以 `since` 生成 `run_manifest.json`；返回 `ok`（计算成功且 `fresh_ok`）、`fresh_ok`、`outputs_ok`、`model_ok`、`model`、`manifest` | `prj`, `timeout?`, `manifest_out?`, `since?`（建模前记录的 epoch/ISO；不传默认取调用时刻） |
+| `provenance_manifest` | 生成 `run_manifest.json`：哈希模型文件与 9 个核心 GSSAP 输出，判定输出是否存在/非空/晚于 `since`，且 `.prj/.gsp` 晚于 `since` 并有新 `gsgen_*.cmd`（旧模型复用 → `fresh_ok=False`） | `prj`, `since?`, `out?`, `note?` |
+| `provenance_verify` | 复核 `run_manifest.json`：schema `/2`、`fresh_ok`/`model_ok`、输出与模型仍存在、哈希未变、mtime ≥ `since`（拒绝旧结果/旧模型/事后替换） | `manifest` |
 
 ## 仓库结构
 
@@ -171,14 +196,14 @@ print(provenance.format_report(rep))     # provenance: PASS / FAIL
 structcad-toolkit/
 ├─ SKILL.md                   # AI Skill 定义：8 阶段固定流程 + 5 道门禁 + 目检迭代环
 ├─ AGENTS.md                  # 给 AI 编码代理的仓库须知
-├─ workflow/                  # 固定流程细则 01～09（建模/计算/计算书/基础/施工图/深化/思考题/门禁/踩坑）
-├─ templates/project/         # 可运行项目骨架（project.json + data + gen_calc/gen_sheet + qa_spec + run_all）
+├─ workflow/                  # 固定流程细则 01～10（建模/计算/计算书/基础/施工图/深化/思考题/门禁/踩坑/质量对照）
+├─ templates/project/         # 可运行通用模板（project.json + data + gen_calc/foundation/sheet/deepening/questions + qa_spec + run_all）
 ├─ structcad/                 # 核心 Python 包（跨平台，仅依赖 Python + 三个 pip 包）
 │  ├─ gssap.py                #   GSSAP 文本解析 + ReportLab 表格流式对象
 │  ├─ report.py               #   ReportLab 中文文档构建器（Book / 目录点线 / 禁则补丁）
-│  ├─ drawing.py              #   2D 结构绘图工具（图框/图签/轴网/墙梁板/箭头引注/表格/图例）
-│  ├─ audit.py                #   PDF 版面质检（overlap/blank/fill/kinsoku/toc）
-│  ├─ qa.py                   #   标准 QA 门禁（按 spec 批量判定 PASS/FAIL，含 provenance 复核）
+│  ├─ drawing.py              #   2D 结构绘图工具（图框/图签/轴网/墙梁板/LabelPlacer 避让引注/表格/图例）
+│  ├─ audit.py                #   PDF 版面质检（overlap/blank/fill/kinsoku/toc + font/frame/titleblock 图纸检查）
+│  ├─ qa.py                   #   标准 QA 门禁（按 spec 批量判定 PASS/FAIL，含 sheet 图纸检查与 provenance 复核）
 │  ├─ provenance.py           #   计算新鲜度/溯源（run_manifest.json 生成与复核）
 │  ├─ render.py               #   PDF 页面渲染与文字预览
 │  ├─ docx_review.py          #   Word 审阅意见提取
@@ -243,11 +268,13 @@ structcad-toolkit/
 
 ## 设计说明与已知限制
 
-- **新鲜度是硬门禁**：`structcad.provenance` 以 `since`（本次计算开始时刻）为基准，检查 9 个核心
-  GSSAP 输出存在、非空、mtime 晚于 `since`，并记录 `.prj/.gsp/gsgen_*.cmd` 与输出的 SHA-256；
-  `qa_spec.json` 配置 `"provenance": {"manifest": "run_manifest.json"}` 后，QA 门禁会复核这些条件。
-  这能阻止复用旧输出/旧工程成果，但**不能替代**正确的许可与真实的 GSCAD 运行——`fresh_ok=False`
-  时应检查 `compute.license_state()` 与计算日志并重跑。
+- **新鲜度是硬门禁**：`structcad.provenance`（schema `structcad-run-manifest/2`）以 `since`（建模开始时刻）为基准，
+  同时检查：① 9 个核心 GSSAP 输出存在、非空、mtime 晚于 `since`（`outputs_ok`）；② `.prj/.gsp` 存在、非空、
+  mtime 晚于 `since`，且至少有一个 `gsgen_*.cmd` 写于 `since` 之后（`model_ok`，证明本轮用 GsGen 重建了模型）。
+  `fresh_ok = outputs_ok and model_ok`，并记录模型文件与输出的 SHA-256；`qa_spec.json` 配置
+  `"provenance": {"manifest": "run_manifest.json"}` 后，QA 门禁会复核这些条件（旧版 `/1` 清单直接 FAIL）。
+  这能阻止“旧模型 + 新计算”或复用旧输出，但**不能替代**正确的许可与真实的 GSCAD 运行——`fresh_ok=False`
+  时应检查 `compute.license_state()`、`model_ok` 与计算日志并重跑。
 - **`report.Book` 两遍构建**：第一遍生成带空页码的 PDF，再用 PyMuPDF 扫描各标题首次出现页，
   第二遍写入真实页码；因此目录页码与正文一致，但生成耗时为普通构建的两倍。
 - **`gssap.py` 的列归属**按显示列宽（CJK=2、ASCII=1）最大重叠推断，适用于等宽文本报表；

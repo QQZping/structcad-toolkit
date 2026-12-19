@@ -21,7 +21,7 @@
 | 墙 | `draw_walls`：按墙中线 ±t/2，端部与垂直墙相接处按对方半厚外延（转角无缺口、自由端无凸头） |
 | 梁/板 | `draw_beams` 实线；`draw_slabs` 细虚线边界 |
 | 文字 | 黑体标题、宋体标注；平面内标注字高控制打印后 ≥2.5mm（1:120 下约 ≥6pt，密集处不得低于 4.5pt） |
-| 引注 | **文字在空白处 + `arrow()` 指向构件表面**；禁止用白色矩形盖住墙/梁/板线或建筑线 |
+| 引注 | **文字在空白处 + 箭头指向构件表面**：用 `drawing.LabelPlacer(bounds=inner_frame_rect(pw, ph))` 注册墙/梁障碍后 `place()` 自动选位（up/right/down/left × 多级偏移，碰撞检测 + 自动出框检查）；禁止用白色矩形盖住墙/梁/板线或建筑线 |
 | 表格 | `canvas_table`：表头灰底、`² ³` 自动切宋体、长文本 `wrap=True` |
 | 图例 | `legend_frame` + 符号与说明**逐行左对齐**（符号列、文字列分别对齐） |
 | 其他 | `north` 指北针、`scalebar` 比例尺、`bubble_note` 圆圈序号（图外 + 引线） |
@@ -38,13 +38,15 @@
 
 ## 4. 生成方式
 
-用 `templates/project/gen_sheet.py` 为骨架：
+用 `templates/project/gen_sheet.py` 为骨架（2 页 A2 模板：结构设计总说明 + 墙柱平法施工图）：
 - 读 `project.json` + `data/*.json`；
 - `canvas.Canvas(pdf, pagesize=landscape(A2))` 每页一张图；
-- 先 `frame_sheet(...)`，再 `View(...)` 映射模型，再画轴网 → 板 → 梁 → 墙 → 标注 → 表格/图例 → 图签说明。
+- 先 `frame_sheet(...)`，再 `View(...)` 映射模型，再画轴网 → 板 → 梁 → 墙 → `LabelPlacer` 标注 → 表格/图例 → 指北针/比例尺/说明；
+- 内框边界统一用 `drawing.inner_frame_rect(pw, ph)`；所有对象必须落在内框内；
 - 平法标注格式按 22G101-1：梁 `KL1(2) 300×600 C8@100/200(2) 2C20;3C20 G4C12`；板 `LB1 h=120 B:X C8@150;Y C8@200 T:X C8@150;Y C8@200`；墙柱表列编号/标高/截面/纵筋/箍筋。
 
 ## 5. 自检清单（每张图）
+- [ ] `qa` 的 `sheet` 门禁通过：`frame_overflow=0`、`font_small=0`（默认 ≥4.5pt）、`titleblock=[]`（工程名称/图名/设计/校对/审核/专业负责人/日期/图号/比例/图幅）
 - [ ] 图签图号/图名/比例/日期/签署齐全
 - [ ] 轴号完整（含错列轴）、尺寸链闭合
 - [ ] 无文字压线/压墙、无白底块、无对象出内框

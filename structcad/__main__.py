@@ -2,7 +2,7 @@
 """Command line interface: python -m structcad <command> [options]
 
 Commands:
-  audit   <pdf> [--toc N] [--fill-low 0.55] [--json]
+  audit   <pdf> [--toc N] [--fill-low 0.55] [--sheet] [--min-font 4.5] [--json]
   render  <pdf> [--pages 1,2] [--out DIR] [--tag page] [--dpi 110] [--clip x0,y0,x1,y1]
   outline <pdf>
   parse   <gssap.txt> [--encoding gbk] [--keep-modesum] [-o out.json]
@@ -25,6 +25,9 @@ def _cmd_audit(args):
     ign = tuple(int(x) for x in args.ignore_low_pages.split(",") if x.strip())
     res = audit.audit_all(args.pdf, toc_pages=args.toc, fill_low=args.fill_low,
                           ignore_low_pages=ign, text_low_min=args.text_low_min)
+    if args.sheet:
+        res["sheet"] = audit.audit_sheet(args.pdf, min_font=args.min_font)
+        res["ok"] = res.get("ok", True) and res["sheet"]["ok"]
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
     else:
@@ -103,9 +106,13 @@ def _cmd_manifest(args):
             qa_rep = json.load(f)
     man = provenance.create_manifest(args.prj, since=args.since, out_path=args.out,
                                      metrics=metrics, qa_report=qa_rep, note=args.note or "")
-    print(json.dumps({k: v for k, v in man.items() if k != "outputs"}, ensure_ascii=False, indent=1))
+    print(json.dumps({k: v for k, v in man.items() if k not in ("outputs", "model_files")},
+                     ensure_ascii=False, indent=1))
     for o in man["outputs"]:
         print("  %-34s exists=%s size=%-9s fresh=%s" % (o["name"], o.get("exists"), o.get("size"), o.get("fresh")))
+    md = man["model"]
+    print("MODEL:", "PASS" if md["ok"] else "FAIL",
+          "(prj_fresh=%s gsp_fresh=%s new_gsgen=%s)" % (md["prj_fresh"], md["gsp_fresh"], md["gsgen_new"]))
     print("FRESH:", "PASS" if man["fresh_ok"] else "FAIL", "manifest:", man["manifest_path"])
     return 0 if man["fresh_ok"] else 1
 
@@ -150,7 +157,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.2.0")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.4.0")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")
@@ -159,6 +166,8 @@ def main(argv=None):
     p.add_argument("--fill-low", type=float, default=0.55)
     p.add_argument("--text-low-min", type=int, default=60)
     p.add_argument("--ignore-low-pages", default="1")
+    p.add_argument("--sheet", action="store_true", help="also run drawing-sheet checks (frame/font/title block)")
+    p.add_argument("--min-font", type=float, default=4.5, help="minimum font size in pt for --sheet (default 4.5)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_audit)
 
@@ -193,9 +202,10 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_qa)
 
-    p = sub.add_parser("manifest", help="create run_manifest.json and check GSSAP outputs are fresh")
+    p = sub.add_parser("manifest", help="create run_manifest.json and check model + GSSAP outputs are fresh")
     p.add_argument("prj", help="path to the GSCAD .prj file")
-    p.add_argument("--since", default=None, help="compute start time (epoch seconds or YYYY-MM-DD[THH:MM:SS])")
+    p.add_argument("--since", default=None,
+                   help="modeling start time, recorded BEFORE GsGen modeling (epoch seconds or YYYY-MM-DD[THH:MM:SS])")
     p.add_argument("--out", default=None, help="manifest path (default: next to .prj)")
     p.add_argument("--metrics", default=None, help="metrics JSON from results.collect_metrics")
     p.add_argument("--qa-report", default=None, help="QA report JSON")

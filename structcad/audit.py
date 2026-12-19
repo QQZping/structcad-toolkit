@@ -7,8 +7,13 @@ Checks (all read-only):
   * fill          page fill ratio (bottom-most content y, ignoring header/footer band)
   * kinsoku       lines starting with closing punctuation or ending with opening bracket
   * toc           printed TOC page numbers vs. actual heading pages
+  * font          drawing annotation text smaller than a legibility floor (default 4.5pt)
+  * frame         every text span / vector path stays inside the sheet border
+  * titleblock    required title-block labels (设计/校对/审核/专业负责人/日期/图号/比例/图幅...)
 """
 import re
+
+from reportlab.lib.units import mm
 
 from ._fitz import fitz  # PyMuPDF (prefers `pymupdf`, avoids fitz shim stdout notice)
 
@@ -212,6 +217,90 @@ def audit_toc(pdf, n_toc_pages=1, max_key=14):
     return {"check": "toc", "entries": len(results), "bad": bad, "details": results, "ok": bad == 0 and len(results) > 0}
 
 
+def _iter_spans(pg):
+    d = pg.get_text("dict")
+    for b in d["blocks"]:
+        if b.get("type") != 0:
+            continue
+        for l in b["lines"]:
+            for s in l["spans"]:
+                if s["text"].strip():
+                    yield s
+
+
+def audit_font(pdf, min_pt=4.5, pages=None):
+    """text spans smaller than ``min_pt`` (drawing annotation legibility floor)."""
+    doc = _doc(pdf)
+    hits = []
+    for i, pg in enumerate(doc):
+        pno = i + 1
+        if pages and pno not in pages:
+            continue
+        for s in _iter_spans(pg):
+            if float(s.get("size", 0)) + 1e-6 < min_pt:
+                hits.append({"page": pno, "size": round(float(s["size"]), 2), "text": s["text"].strip()[:30]})
+    doc.close()
+    return {"check": "font", "min_pt": min_pt, "hits": hits[:80], "count": len(hits), "ok": not hits}
+
+
+def audit_frame(pdf, left_mm=25.0, other_mm=10.0, tol=0.8, pages=None):
+    """every text span and vector drawing must stay inside the sheet border (outer frame)."""
+    doc = _doc(pdf)
+    hits = []
+    for i, pg in enumerate(doc):
+        pno = i + 1
+        if pages and pno not in pages:
+            continue
+        r = pg.rect
+        x0, y0 = left_mm * mm, other_mm * mm
+        x1, y1 = r.width - other_mm * mm, r.height - other_mm * mm
+        for s in _iter_spans(pg):
+            b = s["bbox"]
+            if b[0] < x0 - tol or b[1] < y0 - tol or b[2] > x1 + tol or b[3] > y1 + tol:
+                hits.append({"page": pno, "kind": "text", "text": s["text"].strip()[:30],
+                             "bbox": [round(v, 1) for v in b]})
+        try:
+            draws = pg.get_drawings()
+        except Exception:
+            draws = []
+        for d in draws:
+            b = d["rect"]
+            if b.x0 < x0 - tol or b.y0 < y0 - tol or b.x1 > x1 + tol or b.y1 > y1 + tol:
+                hits.append({"page": pno, "kind": "draw",
+                             "bbox": [round(b.x0, 1), round(b.y0, 1), round(b.x1, 1), round(b.y1, 1)]})
+    doc.close()
+    return {"check": "frame", "hits": hits[:80], "count": len(hits), "ok": not hits}
+
+
+DEFAULT_TITLE_FIELDS = ("工程名称", "图名", "设计", "校对", "审核", "专业负责人", "日期", "图号", "比例", "图幅")
+
+
+def audit_titleblock(pdf, fields=DEFAULT_TITLE_FIELDS, pages=None):
+    """required title-block labels must appear on the sheet (whitespace-insensitive)."""
+    doc = _doc(pdf)
+    texts = []
+    for i, pg in enumerate(doc):
+        if pages and (i + 1) not in pages:
+            continue
+        texts.append("".join(pg.get_text().split()))
+    doc.close()
+    blob = "".join(texts)
+    missing = [f for f in fields if "".join(str(f).split()) not in blob]
+    return {"check": "titleblock", "fields": list(fields), "missing": missing, "ok": not missing}
+
+
+def audit_sheet(pdf, min_font=4.5, pages=None, require=DEFAULT_TITLE_FIELDS, check_frame=True):
+    """combined drawing-sheet checks: frame containment + minimum font size + title block."""
+    out = {}
+    if check_frame:
+        out["frame"] = audit_frame(pdf, pages=pages)
+    out["font"] = audit_font(pdf, min_pt=min_font, pages=pages)
+    if require:
+        out["titleblock"] = audit_titleblock(pdf, fields=require, pages=pages)
+    out["ok"] = all(v.get("ok", True) for v in out.values() if isinstance(v, dict))
+    return out
+
+
 def audit_all(pdf, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60):
     """run the full audit suite; toc check only when toc_pages is given."""
     out = {
@@ -254,5 +343,17 @@ def format_report(res):
         for d in tc.get("details", []):
             if not d["ok"]:
                 lines.append("   BAD %r printed=%s actual=%s" % (d["title"][:36], d["printed"], d["actual"]))
+    if "sheet" in res:
+        sh = res["sheet"]
+        fr, fo, tb = sh.get("frame", {}), sh.get("font", {}), sh.get("titleblock", {})
+        lines.append("[sheet] frame=%s font=%s titleblock=%s %s" % (
+            "OK" if fr.get("ok", True) else "FAIL(%d)" % fr.get("count", 0),
+            "OK" if fo.get("ok", True) else "FAIL(%d)" % fo.get("count", 0),
+            "OK" if tb.get("ok", True) else "MISSING(%s)" % ",".join(tb.get("missing", [])),
+            "OK" if sh.get("ok") else "FAIL"))
+        for h in fr.get("hits", [])[:8]:
+            lines.append("   frame p%s %s %s" % (h.get("page"), h.get("kind"), h.get("bbox")))
+        for h in fo.get("hits", [])[:8]:
+            lines.append("   font p%s %.2fpt %r" % (h.get("page"), h.get("size", 0), h.get("text", "")))
     lines.append("RESULT: %s" % ("PASS" if res.get("ok") else "ISSUES FOUND"))
     return "\n".join(lines)

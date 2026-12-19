@@ -14,6 +14,7 @@
 | [07_questions.md](07_questions.md) | 06 思考题 Q1～Q8 答题框架 | 06 思考题 |
 | [08_qa_gates.md](08_qa_gates.md) | 自动门禁 + 目检清单 + 迭代环 | 全部 |
 | [09_lessons_learned.md](09_lessons_learned.md) | 踩坑与修复目录（症状→根因→修法） | 全部 |
+| [10_quality_map.md](10_quality_map.md) | 质量复现对照表：表格标准 / 图准确 / 排版规范 → 代码 → 门禁 → 模板 | 全部 |
 
 ## 阶段状态机
 
@@ -22,9 +23,9 @@ Phase 0 环境自检
    ↓
 Phase 1 资料解析 → project.json / data/*.json
    ↓
-Phase 2 建模 → GSCAD 工程
+Phase 2 建模（先记录 since，用 GsGen 从零重建 .prj/.gsp，产生新 gsgen_*.cmd）→ GSCAD 工程
    ↓
-Phase 3 计算（GSSAP 重新计算 + run_manifest.json 新鲜度）→ 结构红线全过？--否--> 回 Phase 2
+Phase 3 计算（GSSAP 重新计算 + run_manifest.json：outputs_ok 且 model_ok）→ 结构红线全过？--否--> 回 Phase 2
    ↓ 是
 Phase 4 生成：02 → 03 → 04 → 05 → 06 → 01
    ↓ 每件生成后

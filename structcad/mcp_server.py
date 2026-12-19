@@ -108,28 +108,34 @@ TOOLS = [
         "name": "gscad_compute",
         "description": "Optional Windows adapter: run the headless GSCAD pipeline "
                        "(sscad64 preprocess -> NSSlab64 -> GSSAP) for a .prj project, collect metrics and "
-                       "write run_manifest.json proving the outputs are fresh. Requires GSCAD installed "
-                       "and the elevated UI agent running.",
+                       "write run_manifest.json proving BOTH the model (.prj/.gsp rebuilt with GsGen after "
+                       "since, with a new gsgen_*.cmd) and the GSSAP outputs are fresh. Pass since recorded "
+                       "BEFORE modeling; otherwise the model check fails. Requires GSCAD installed and the "
+                       "elevated UI agent running.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "prj": {"type": "string", "description": "full path to the GSCAD .prj file"},
                 "timeout": {"type": "integer", "description": "seconds, default 300"},
                 "manifest_out": {"type": "string", "description": "manifest path (default next to .prj)"},
+                "since": {"type": "string", "description": "modeling start time recorded BEFORE GsGen modeling "
+                                                            "(epoch seconds or YYYY-MM-DD[THH:MM:SS]); default now"},
             },
             "required": ["prj"],
         },
     },
     {
         "name": "provenance_manifest",
-        "description": "Create run_manifest.json for a GSCAD project: hashes model files and core GSSAP "
-                       "outputs, verifies every required output exists, is non-empty and was modified "
-                       "after --since (fresh computation, not reused results).",
+        "description": "Create run_manifest.json for a GSCAD project: hashes model files (.prj/.gsp/"
+                       "gsgen_*.cmd) and 9 core GSSAP outputs, verifies outputs exist/non-empty/modified "
+                       "after since AND that the model was rebuilt after since (.prj/.gsp fresh + a new "
+                       "gsgen_*.cmd). fresh_ok is false for old models reused with a new compute.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "prj": {"type": "string", "description": "path to the GSCAD .prj file"},
-                "since": {"type": "string", "description": "compute start time (epoch seconds or YYYY-MM-DD[THH:MM:SS])"},
+                "since": {"type": "string", "description": "modeling start time recorded BEFORE GsGen modeling "
+                                                            "(epoch seconds or YYYY-MM-DD[THH:MM:SS])"},
                 "out": {"type": "string", "description": "manifest path (default next to .prj)"},
                 "note": {"type": "string"},
             },
@@ -138,9 +144,9 @@ TOOLS = [
     },
     {
         "name": "provenance_verify",
-        "description": "Verify a run_manifest.json: GSSAP outputs still exist, hashes unchanged and "
-                       "modification time >= compute start time. Used by the QA gate to reject stale or "
-                       "copied results.",
+        "description": "Verify a run_manifest.json: GSSAP outputs still exist, hashes unchanged, mtime >= "
+                       "since; model .prj/.gsp rebuilt after since with a new gsgen_*.cmd and unchanged "
+                       "hashes. Used by the QA gate to reject stale outputs or a reused old model.",
         "inputSchema": {
             "type": "object",
             "properties": {"manifest": {"type": "string", "description": "path to run_manifest.json"}},
@@ -236,7 +242,7 @@ def _tool_gscad_compute(args):
         import compute  # adapters/gscad/compute.py
     except Exception as e:
         raise RuntimeError("gscad adapter not importable: %s" % e)
-    since = _time.time()
+    since = _prov.parse_since(args.get("since")) if args.get("since") not in (None, "") else _time.time()
     res = compute.run_gssap(args["prj"], timeout=int(args.get("timeout", 300)))
     man = _prov.create_manifest(args["prj"], since=since, out_path=args.get("manifest_out"),
                                 metrics=res.get("metrics"),
@@ -244,16 +250,19 @@ def _tool_gscad_compute(args):
     return {"ok": res.get("ok") and man["fresh_ok"], "prj": res.get("prj"), "steps": res.get("steps"),
             "elapsed": res.get("elapsed"), "files": res.get("files"),
             "metrics": res.get("metrics"), "errors": res.get("errors"),
-            "fresh_ok": man["fresh_ok"], "manifest": man["manifest_path"]}
+            "fresh_ok": man["fresh_ok"], "outputs_ok": man["outputs_ok"], "model_ok": man["model_ok"],
+            "model": man["model"], "manifest": man["manifest_path"]}
 
 
 def _tool_provenance_manifest(args):
     from . import provenance as _prov
     man = _prov.create_manifest(args["prj"], since=args.get("since"), out_path=args.get("out"),
                                 note=args.get("note", ""))
-    return {k: v for k, v in man.items() if k != "outputs"} | {
+    return {k: v for k, v in man.items() if k not in ("outputs", "model_files")} | {
         "outputs": [{"name": o["name"], "exists": o.get("exists"), "size": o.get("size"),
-                     "mtime_iso": o.get("mtime_iso"), "fresh": o.get("fresh")} for o in man["outputs"]]}
+                     "mtime_iso": o.get("mtime_iso"), "fresh": o.get("fresh")} for o in man["outputs"]],
+        "model_files": [{"name": m["name"], "size": m["size"], "mtime_iso": m["mtime_iso"],
+                         "fresh": m["fresh"]} for m in man["model_files"]]}
 
 
 def _tool_provenance_verify(args):

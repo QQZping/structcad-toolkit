@@ -36,8 +36,13 @@ DEFAULT_SPEC = {
 
 
 def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60,
-         min_pages=None):
-    """run the QA gate on one PDF; returns a structured report."""
+         min_pages=None, sheet=None):
+    """run the QA gate on one PDF; returns a structured report.
+
+    ``sheet`` enables drawing-sheet checks (dict or True): inner-border containment, minimum
+    font size (``min_font``, default 4.5pt), title-block field presence (``require``) and
+    optional ``pages`` subset (1-based).
+    """
     spec = spec or DEFAULT_SPEC
     violations = []
     if not os.path.isfile(pdf):
@@ -81,6 +86,32 @@ def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), t
     if toc_pages:
         summary["toc_entries"] = res.get("toc", {}).get("entries", 0)
         summary["toc_bad"] = res.get("toc", {}).get("bad", 0)
+    if sheet:
+        so = sheet if isinstance(sheet, dict) else {}
+        pages = so.get("pages")
+        if isinstance(pages, str):
+            pages = [int(x) for x in pages.split(",") if x.strip()]
+        pages = tuple(pages) if pages else None
+        min_font = float(so.get("min_font", 4.5))
+        require = so.get("require", audit.DEFAULT_TITLE_FIELDS)
+        sres = audit.audit_sheet(pdf, min_font=min_font, pages=pages, require=require,
+                                 check_frame=bool(so.get("frame", True)))
+        res["sheet"] = sres
+        res["ok"] = res.get("ok", True) and sres["ok"]
+        fr = sres.get("frame", {"ok": True, "count": 0, "hits": []})
+        if not fr.get("ok", True):
+            violations.append({"check": "frame_overflow", "count": fr.get("count", 0), "items": fr.get("hits", [])[:10]})
+        if not sres["font"]["ok"]:
+            violations.append({"check": "font_small", "min_pt": min_font, "count": sres["font"]["count"],
+                               "items": sres["font"]["hits"][:10]})
+        if "titleblock" in sres and not sres["titleblock"]["ok"]:
+            violations.append({"check": "titleblock", "missing": sres["titleblock"]["missing"]})
+        summary["sheet"] = {
+            "min_font": min_font,
+            "font_small": sres["font"]["count"],
+            "frame_overflow": fr.get("count", 0),
+            "titleblock_missing": sres.get("titleblock", {}).get("missing", []),
+        }
     return {"pdf": pdf, "ok": not violations, "violations": violations, "summary": summary, "detail": res}
 
 
@@ -107,7 +138,7 @@ def gate_many(spec_or_items, base_dir="", spec=None):
             path = os.path.join(base_dir, path)
         r = gate(path, spec=spec, toc_pages=it.get("toc_pages"), fill_low=float(it.get("fill_low", 0.55)),
                  ignore_low_pages=it.get("ignore_low_pages", (1,)), text_low_min=int(it.get("text_low_min", 60)),
-                 min_pages=it.get("min_pages"))
+                 min_pages=it.get("min_pages"), sheet=it.get("sheet"))
         r["name"] = it.get("name", os.path.basename(path))
         results.append(r)
     out = {"ok": all(r["ok"] for r in results), "results": results}
@@ -135,6 +166,11 @@ def format_report(rep):
                          "kinsoku=%(kinsoku)s" % sm)
             if "toc_bad" in sm:
                 lines.append("       toc_entries=%s toc_bad=%s" % (sm.get("toc_entries"), sm.get("toc_bad")))
+            if "sheet" in sm:
+                sh = sm["sheet"]
+                lines.append("       sheet: min_font=%s font_small=%s frame_overflow=%s titleblock_missing=%s" % (
+                    sh.get("min_font"), sh.get("font_small"), sh.get("frame_overflow"),
+                    sh.get("titleblock_missing")))
         for v in r.get("violations", []):
             lines.append("       VIOLATION %s: %s" % (v.get("check"), json.dumps(v, ensure_ascii=False)[:220]))
     pv = rep.get("provenance")
@@ -143,6 +179,10 @@ def format_report(rep):
         if pv.get("created_iso"):
             lines.append("       created=%s since=%s outputs=%s" % (pv.get("created_iso"), pv.get("since_iso"),
                                                                    pv.get("outputs")))
+        md = pv.get("model")
+        if md:
+            lines.append("       model=%s prj_fresh=%s gsp_fresh=%s new_gsgen=%s" % (
+                "PASS" if md.get("ok") else "FAIL", md.get("prj_fresh"), md.get("gsp_fresh"), md.get("gsgen_new")))
         for v in pv.get("violations", []):
             lines.append("       VIOLATION %s: %s" % (v.get("check"), json.dumps(v, ensure_ascii=False)[:220]))
     lines.append("QA GATE: %s" % ("PASS" if rep.get("ok") else "FAIL"))

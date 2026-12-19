@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """Template: build a calculation book (02-style PDF) from project.json + GSSAP text outputs.
 
-Replace/extend the chapter text with your project content; keep the rules from
-workflow/03_calc_book.md (TOC dot leaders, full-width tables, landscape figures, etc.).
+Quality standards applied automatically (see workflow/03_calc_book.md):
+  * standard tables: full body width 476.2pt, gray header, grid, repeated header row;
+  * GSSAP text -> parsed full-width tables via ``Book.gssap()``;
+  * detailed TOC with dot leaders + real page numbers (two-pass build);
+  * landscape figure page with caption kept together.
+
+Replace the sample text/data with your project's content; keep the structure.
 """
 import json
 import os
@@ -22,7 +27,7 @@ def _model_figure(c, w, h):
     c.rect(340, 50, 120, 70, stroke=0, fill=1)
     c.setFillGray(0)
     c.setFont(report.SONG, 10)
-    c.drawString(60, 215, "图 3-1  计算模型三维示意（模板占位图，正式项目替换为真实模型截图/投影）")
+    c.drawString(60, 215, "计算模型三维示意（模板占位图，正式项目替换为真实模型截图/投影）")
 
 
 def build(out_pdf, project_dir=HERE):
@@ -36,13 +41,13 @@ def build(out_pdf, project_dir=HERE):
     bk.p("本工程为示例住宅塔楼（模板演示），地上 33 层、地下 1 层，主体高度 99.4m，现浇剪力墙结构。"
          "抗震设防 6 度（0.05g），设计地震分组第一组，Tg=0.35s，Ⅱ 类场地；基本风压 0.35kN/m²，"
          "B 类地面粗糙度。混凝土 C30、后浇微膨胀 C35，钢筋 HRB400/HPB300。")
-    bk.table([
-        ["项目", "取值", "项目", "取值"],
-        ["结构形式", "剪力墙结构", "抗震设防烈度", "6 度（0.05g）"],
-        ["设计地震分组", "第一组", "特征周期 Tg", "0.35 s"],
-        ["场地类别", "Ⅱ 类", "基本风压", "0.35 kN/m²"],
-        ["地面粗糙度", "B 类", "周期折减系数", "0.90"],
-    ], widths=[110, 128, 110, 128.2], align="LEFT", fs=8.0)
+    # standard 4-column 项目/取值 table (auto stretched to full body width 476.2pt)
+    bk.kv_table([
+        ("结构形式", "剪力墙结构"), ("抗震设防烈度", "6 度（0.05g）"),
+        ("设计地震分组", "第一组"), ("特征周期 Tg", "0.35 s"),
+        ("场地类别", "Ⅱ 类"), ("基本风压", "0.35 kN/m²"),
+        ("地面粗糙度", "B 类"), ("周期折减系数", "0.90"),
+    ], fs=8.0)
 
     bk.h1("2  结构总信息（GSSAP 输出）")
     bk.p("以下数据由 GSSAP 文本输出经 structcad.gssap 解析后自动排版为规范表格，包含键值对、"
@@ -54,7 +59,21 @@ def build(out_pdf, project_dir=HERE):
          "包含所有深化构件类型的彩色模型截图，钢筋细部图需显示实体。")
     bk.land_fig(_model_figure, 250, cap="图 3-1  计算模型三维示意")
 
-    bk.h1("4  结论")
+    bk.h1("4  主要计算结果汇总")
+    bk.p("下表汇总本次 GSSAP 计算的主要指标（示例数值；正式项目由 results.collect_metrics 生成后填入，"
+         "并与结构红线逐项对照）。")
+    bk.table([
+        ["指标", "计算值", "规范限值", "结论"],
+        ["第一周期 T1 (s)", "1.08", "—", "—"],
+        ["周期比 Tt/T1", "0.44", "≤ 0.85", "满足"],
+        ["最大层间位移角（地震）", "1/1120", "≤ 1/1000", "满足"],
+        ["最大层间位移角（风）", "1/1650", "≤ 1/1000", "满足"],
+        ["剪重比", "2.4%", "≥ 1.6%", "满足"],
+        ["超筋超限警告", "0 项", "0", "满足"],
+    ], widths=None, align="CENTER", fs=8.2)
+    bk.p("结论：主要指标均满足规范限值，计算模型可用于后续施工图与深化设计。")
+
+    bk.h1("5  结论")
     bk.p("本模板演示了“数据 → 规范表格 → 版式 → 自动质检”的固定流程。生成后必须通过 qa_spec.json "
          "定义的质量门禁（文字互叠、空白页、填充率、标点禁则、目录页码），未通过不得提交。")
     bk.build(toc_title="目  录")

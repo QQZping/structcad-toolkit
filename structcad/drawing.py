@@ -20,6 +20,12 @@ from .report import HEI, SONG, FANG
 # ---------------------------------------------------------------------------
 # coordinate mapping
 # ---------------------------------------------------------------------------
+def inner_frame_rect(pw, ph, left_mm=25.0, other_mm=10.0, inset=4.0):
+    """inner drawing border (x0, y0, x1, y1) in points, matching ``frame_sheet`` margins."""
+    return (left_mm * mm + inset, other_mm * mm + inset,
+            pw - other_mm * mm - inset, ph - other_mm * mm - inset)
+
+
 class View:
     """map model metres (x,y up) to canvas points, fitting bbox into a page box."""
 
@@ -474,6 +480,96 @@ def bubble_note(c, x, y, label, r=6.0, fs=5.6, font=HEI, lx=0.0, ly=0.0, line=Tr
     c.setFont(font, fs)
     c.drawCentredString(x, y - fs * 0.33, label)
     c.restoreState()
+
+
+class LabelPlacer:
+    """collision-aware callout placer: text outside geometry + arrow to the anchor point.
+
+    All rects are canvas points ``(x0, y0, x1, y1)``.  Register keep-out rects for walls,
+    beams, room names and existing labels; ``place()`` tries candidate positions
+    (up/right/down/left at increasing offsets), picks the first one inside ``bounds`` and
+    free of collisions, draws the text lines plus an arrow from the text edge to the anchor,
+    then registers the new label rect.  Never paints white patches over geometry.
+    """
+
+    def __init__(self, bounds=None, pad=1.5):
+        self.bounds = bounds
+        self.pad = pad
+        self.rects = []
+
+    def add_rect(self, x0, y0, x1, y1):
+        self.rects.append((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
+
+    def add_walls(self, view, walls, pad=0.05):
+        for (xa, ya, xb, yb, _t) in wall_rects(walls):
+            self.add_rect(view.X(xa - pad), view.Y(ya - pad), view.X(xb + pad), view.Y(yb + pad))
+
+    def add_beams(self, view, beams, pad=0.04):
+        g = pad * view.s
+        for b in beams:
+            x1, y1, x2, y2 = view.X(b["x1"]), view.Y(b["y1"]), view.X(b["x2"]), view.Y(b["y2"])
+            self.add_rect(min(x1, x2) - g, min(y1, y2) - g, max(x1, x2) + g, max(y1, y2) + g)
+
+    def _hit(self, r):
+        x0, y0, x1, y1 = r
+        p = self.pad
+        if self.bounds:
+            bx0, by0, bx1, by1 = self.bounds
+            if x0 < bx0 + p or y0 < by0 + p or x1 > bx1 - p or y1 > by1 - p:
+                return True
+        for (ax0, ay0, ax1, ay1) in self.rects:
+            if x0 < ax1 + p and x1 > ax0 - p and y0 < ay1 + p and y1 > ay0 - p:
+                return True
+        return False
+
+    def place(self, c, ax, ay, lines, fs=5.4, font=None, prefer=("up", "right", "down", "left"),
+              offsets=(10.0, 18.0, 28.0, 40.0, 54.0), lead=1.28, arrow_len=True, arrow_gray=0.15,
+              align="center"):
+        """place text near anchor (ax, ay) and point an arrow at it; returns placement dict or None."""
+        font = font or SONG
+        if isinstance(lines, str):
+            lines = [lines]
+        tw = max([c.stringWidth(s, font, fs) for s in lines] + [1.0])
+        th = len(lines) * fs * lead
+        for d in prefer:
+            for off in offsets:
+                if d == "up":
+                    r = (ax - tw / 2.0, ay + off, ax + tw / 2.0, ay + off + th)
+                elif d == "down":
+                    r = (ax - tw / 2.0, ay - off - th, ax + tw / 2.0, ay - off)
+                elif d == "right":
+                    r = (ax + off, ay - th / 2.0, ax + off + tw, ay + th / 2.0)
+                else:
+                    r = (ax - off - tw, ay - th / 2.0, ax - off, ay + th / 2.0)
+                if self._hit(r):
+                    continue
+                x0, y0, x1, y1 = r
+                c.saveState()
+                c.setFillGray(0)
+                c.setFont(font, fs)
+                base = y1 - fs * 0.92
+                for k, s in enumerate(lines):
+                    yy = base - k * fs * lead
+                    if align == "center":
+                        c.drawCentredString((x0 + x1) / 2.0, yy, s)
+                    elif align == "right":
+                        c.drawRightString(x1, yy, s)
+                    else:
+                        c.drawString(x0, yy, s)
+                c.restoreState()
+                if arrow_len:
+                    if d == "up":
+                        sx, sy = ax, y0 - 0.8
+                    elif d == "down":
+                        sx, sy = ax, y1 + 0.8
+                    elif d == "right":
+                        sx, sy = x0 - 0.8, ay
+                    else:
+                        sx, sy = x1 + 0.8, ay
+                    arrow(c, sx, sy, ax, ay, lw=0.32, gray=arrow_gray, hl=2.3, hw=0.95)
+                self.add_rect(*r)
+                return {"rect": r, "dir": d, "offset": off}
+        return None
 
 
 def hatch_rect(c, x, y, w, h, spacing=5.0, angle=45.0, gray=0.55, lw=0.3):

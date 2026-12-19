@@ -89,11 +89,12 @@ class TestMcpServer(unittest.TestCase):
             bk.p("用于 MCP 冒烟测试的最小文档。")
             bk.build()
 
-            # fake GSCAD project with fresh outputs for provenance tools
+            # fake GSCAD project with fresh model + outputs for provenance tools
             from structcad import provenance
             prj = os.path.join(td, "Tower.prj")
-            with open(prj, "w", encoding="utf-8") as f:
-                f.write("prj")
+            for name in ("Tower.prj", "Tower.gsp", "gsgen_120000.cmd"):
+                with open(os.path.join(td, name), "w", encoding="utf-8") as f:
+                    f.write(name)
             for p in provenance.find_outputs(prj):
                 with open(p, "w", encoding="utf-8") as f:
                     f.write("output")
@@ -135,6 +136,7 @@ class TestMcpServer(unittest.TestCase):
             self.assertFalse(res4.get("isError"), res4)
             p4 = json.loads(res4["content"][0]["text"])
             self.assertTrue(p4["fresh_ok"], p4)
+            self.assertTrue(p4["model_ok"], p4)
             res5 = by_id[5]["result"]
             self.assertFalse(res5.get("isError"), res5)
             p5 = json.loads(res5["content"][0]["text"])
@@ -180,24 +182,24 @@ class TestProvenance(unittest.TestCase):
                 f.write("gssap output")
             os.utime(p, (ts, ts))
 
-    def test_stale_then_fresh_then_tampered(self):
+    @staticmethod
+    def _write_model(td, ts, cmd="gsgen_120000.cmd"):
+        for name in ("Tower.prj", "Tower.gsp", cmd):
+            p = os.path.join(td, name)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(name)
+            os.utime(p, (ts, ts))
+
+    def test_fresh_run_then_tampered(self):
         from structcad import provenance
         with tempfile.TemporaryDirectory() as td:
             prj = os.path.join(td, "Tower.prj")
-            with open(prj, "w", encoding="utf-8") as f:
-                f.write("prj")
             now = time.time()
-            # outputs from an hour ago -> stale, must fail
-            self._write_outputs(prj, now - 3600)
-            man = provenance.create_manifest(prj, since=now - 60)
-            self.assertFalse(man["fresh_ok"])
-            rep = provenance.verify_manifest(man["manifest_path"])
-            self.assertFalse(rep["ok"])
-            self.assertTrue(any(v["check"] == "fresh_ok" for v in rep["violations"]))
-            # freshly written outputs -> pass
+            self._write_model(td, now + 1)
             self._write_outputs(prj, now + 1)
             man = provenance.create_manifest(prj, since=now)
             self.assertTrue(man["fresh_ok"])
+            self.assertTrue(man["outputs_ok"] and man["model_ok"])
             rep = provenance.verify_manifest(man["manifest_path"])
             self.assertTrue(rep["ok"], rep["violations"])
             # output replaced after manifest -> hash mismatch
@@ -207,27 +209,83 @@ class TestProvenance(unittest.TestCase):
             rep = provenance.verify_manifest(man["manifest_path"])
             self.assertFalse(rep["ok"])
             self.assertTrue(any(v["check"] == "changed" for v in rep["violations"]))
+            # model file changed after manifest -> hash mismatch
+            with open(os.path.join(td, "Tower.gsp"), "a", encoding="utf-8") as f:
+                f.write("tampered")
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertTrue(any(v["check"] == "model_changed" for v in rep["violations"]))
 
-    def test_qa_gate_blocks_stale_run(self):
+    def test_old_model_with_fresh_outputs_fails(self):
+        from structcad import provenance
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            now = time.time()
+            # model from an hour ago (old .prj/.gsp + old gsgen cmd), outputs just written
+            self._write_model(td, now - 3600)
+            self._write_outputs(prj, now + 1)
+            man = provenance.create_manifest(prj, since=now - 60)
+            self.assertTrue(man["outputs_ok"])
+            self.assertFalse(man["model_ok"])
+            self.assertFalse(man["fresh_ok"])
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertFalse(rep["ok"])
+            self.assertFalse(rep["model_ok"])
+            checks = [v["check"] for v in rep["violations"]]
+            self.assertIn("model_stale", checks)
+            self.assertIn("model_no_new_gsgen", checks)
+
+    def test_stale_outputs_fail_even_with_fresh_model(self):
+        from structcad import provenance
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            now = time.time()
+            self._write_model(td, now + 1)
+            self._write_outputs(prj, now - 3600)
+            man = provenance.create_manifest(prj, since=now - 60)
+            self.assertFalse(man["outputs_ok"])
+            self.assertTrue(man["model_ok"])
+            self.assertFalse(man["fresh_ok"])
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any(v["check"] == "fresh_ok" for v in rep["violations"]))
+
+    def test_qa_gate_blocks_old_model_and_passes_fresh(self):
         from structcad import provenance, qa
         with tempfile.TemporaryDirectory() as td:
             prj = os.path.join(td, "Tower.prj")
-            with open(prj, "w", encoding="utf-8") as f:
-                f.write("prj")
             mpath = os.path.join(td, "run_manifest.json")
             spec = {"provenance": {"manifest": "run_manifest.json"}, "files": []}
             now = time.time()
-            self._write_outputs(prj, now - 3600)
+            self._write_model(td, now - 3600)
+            self._write_outputs(prj, now + 1)
             provenance.create_manifest(prj, since=now - 60, out_path=mpath)
             rep = qa.gate_many(spec, base_dir=td)
             self.assertFalse(rep["ok"])
             self.assertFalse(rep["provenance"]["ok"])
             self.assertIn("QA GATE: FAIL", qa.format_report(rep))
-            self._write_outputs(prj, now + 1)
+            # rebuild model this run -> pass
+            self._write_model(td, now + 2)
+            self._write_outputs(prj, now + 2)
             provenance.create_manifest(prj, since=now, out_path=mpath)
             rep = qa.gate_many(spec, base_dir=td)
             self.assertTrue(rep["ok"], qa.format_report(rep))
             self.assertIn("QA GATE: PASS", qa.format_report(rep))
+
+    def test_legacy_manifest_rejected(self):
+        from structcad import provenance
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            now = time.time()
+            self._write_model(td, now + 1)
+            self._write_outputs(prj, now + 1)
+            man = provenance.create_manifest(prj, since=now)
+            man["schema"] = "structcad-run-manifest/1"
+            p = os.path.join(td, "legacy.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(man, f, ensure_ascii=False)
+            rep = provenance.verify_manifest(p)
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any(v["check"] == "schema" for v in rep["violations"]))
 
 
 class TestDxfExtract(unittest.TestCase):
@@ -260,6 +318,91 @@ class TestDxfExtract(unittest.TestCase):
             self.assertTrue(os.path.isfile(out))
 
 
+class TestTableStandards(unittest.TestCase):
+    def test_tables_auto_full_width(self):
+        from structcad import report
+        with tempfile.TemporaryDirectory() as td:
+            pdf = os.path.join(td, "t.pdf")
+            bk = report.Book(pdf, title="table test")
+            bk.cover([("表格标准测试", 22, report.HEI)], [], "2026")
+            bk.h1("1  表格标准")
+            bk.p("用于验证普通表格与键值表格自动拉满版心宽度的测试段落，包含足够的正文字符以通过空白页检查。")
+            bk.table([["项目", "取值", "备注"], ["A", "1", "示例"], ["B", "2", "示例"]],
+                     widths=[10, 20, 30], fs=8.0)
+            bk.table([["甲", "乙"], ["1", "2"]], widths=None, fs=8.0)
+            bk.kv_table([("项目一", "值一"), ("项目二", "值二")], fs=8.0)
+            tables = [f for f in bk.story if hasattr(f, "_argW") and f._argW]
+            self.assertGreaterEqual(len(tables), 3)
+            body = 595.2756 - 22 * 72 / 25.4 - 20 * 72 / 25.4  # 476.2pt on A4
+            for t in tables:
+                self.assertAlmostEqual(sum(t._argW), body, delta=0.8)
+            bk.build()
+            res = audit.audit_all(pdf, fill_low=0.05, text_low_min=10)
+            self.assertTrue(res["ok"], audit.format_report(res))
+
+
+class TestSheetQuality(unittest.TestCase):
+    def test_label_placer_avoids_obstacle(self):
+        from reportlab.lib.pagesizes import A2, landscape
+        from reportlab.pdfgen import canvas
+        from structcad import drawing as dr
+        pw, ph = landscape(A2)
+        with tempfile.TemporaryDirectory() as td:
+            pdf = os.path.join(td, "p.pdf")
+            c = canvas.Canvas(pdf, pagesize=(pw, ph))
+            inner = dr.inner_frame_rect(pw, ph)
+            self.assertGreater(inner[0], 70)
+            self.assertLess(inner[2], pw - 28)
+            pl = dr.LabelPlacer(bounds=inner, pad=1.0)
+            ax, ay = 600.0, 500.0
+            pl.add_rect(ax - 60, ay + 5, ax + 60, ay + 40)  # blocks "up"
+            res = pl.place(c, ax, ay, ["Q1(2排)200"], fs=5.4, prefer=("up", "right", "down", "left"),
+                           offsets=(10.0, 18.0, 28.0))
+            self.assertIsNotNone(res)
+            self.assertEqual(res["dir"], "right")
+            x0, y0, x1, y1 = res["rect"]
+            self.assertFalse(x0 < ax + 60 and x1 > ax - 60 and y0 < ay + 40 and y1 > ay + 5)
+            c.showPage()
+            c.save()
+
+    def test_sheet_gate_catches_violations(self):
+        from reportlab.lib.pagesizes import A2, landscape
+        from reportlab.pdfgen import canvas
+        from structcad import drawing as dr, qa, audit
+        pw, ph = landscape(A2)
+        with tempfile.TemporaryDirectory() as td:
+            good = os.path.join(td, "good.pdf")
+            c = canvas.Canvas(good, pagesize=(pw, ph))
+            dr.frame_sheet(c, pw, ph, "结施-01", "测试图", scale="1:120", proj="测试工程", signer="张三")
+            dr.txt(c, 200, 400, "正常标注文字", size=6.0)
+            c.showPage()
+            c.save()
+            rep = qa.gate(good, fill_low=0.05, text_low_min=3, sheet={"min_font": 4.5})
+            self.assertTrue(rep["ok"], rep["violations"])
+
+            bad = os.path.join(td, "bad.pdf")
+            c = canvas.Canvas(bad, pagesize=(pw, ph))
+            dr.frame_sheet(c, pw, ph, "结施-01", "测试图", scale="1:120", proj="测试工程", signer="张三")
+            dr.txt(c, 5, 5, "出框文字", size=6.0)
+            dr.txt(c, 200, 500, "过小标注", size=3.2)
+            c.showPage()
+            c.save()
+            rep = qa.gate(bad, fill_low=0.05, text_low_min=3, sheet={"min_font": 4.5})
+            self.assertFalse(rep["ok"])
+            checks = [v["check"] for v in rep["violations"]]
+            self.assertIn("frame_overflow", checks)
+            self.assertIn("font_small", checks)
+
+            bare = os.path.join(td, "bare.pdf")
+            c = canvas.Canvas(bare, pagesize=(pw, ph))
+            dr.txt(c, 200, 500, "无图签页面", size=8.0)
+            c.showPage()
+            c.save()
+            tb = audit.audit_titleblock(bare)
+            self.assertFalse(tb["ok"])
+            self.assertIn("图号", tb["missing"])
+
+
 class TestTemplatePipeline(unittest.TestCase):
     def test_run_all(self):
         with tempfile.TemporaryDirectory() as td:
@@ -271,8 +414,9 @@ class TestTemplatePipeline(unittest.TestCase):
             out = r.stdout.decode("utf-8", "replace")
             self.assertEqual(r.returncode, 0, out + r.stderr.decode("utf-8", "replace"))
             self.assertIn("QA GATE: PASS", out)
-            self.assertTrue(os.path.isfile(os.path.join(td, "02_计算书.pdf")))
-            self.assertTrue(os.path.isfile(os.path.join(td, "04_施工图_模板图.pdf")))
+            for fn in ("02_计算书.pdf", "03_基础计算书.pdf", "04_施工图_模板图.pdf",
+                       "05_深化设计图_模板图.pdf", "06_思考题解答.pdf"):
+                self.assertTrue(os.path.isfile(os.path.join(td, fn)), fn)
 
 
 if __name__ == "__main__":

@@ -10,22 +10,30 @@
   "files": [
     {"name": "02_计算书.pdf", "path": "out/02_计算书.pdf", "toc_pages": 1, "min_pages": 40},
     {"name": "03_基础计算书.pdf", "path": "out/03_基础计算书.pdf", "toc_pages": 1, "min_pages": 12},
-    {"name": "04_施工图.pdf", "path": "out/04_施工图.pdf", "fill_low": 0.30, "min_pages": 7},
-    {"name": "05_深化设计图.pdf", "path": "out/05_深化设计图.pdf", "fill_low": 0.30, "min_pages": 4},
+    {"name": "04_施工图.pdf", "path": "out/04_施工图.pdf", "fill_low": 0.30, "min_pages": 7,
+     "sheet": {"min_font": 4.5}},
+    {"name": "05_深化设计图.pdf", "path": "out/05_深化设计图.pdf", "fill_low": 0.30, "min_pages": 4,
+     "sheet": {"min_font": 4.5}},
     {"name": "06_思考题.pdf", "path": "out/06_思考题.pdf", "toc_pages": 1, "min_pages": 8}
   ]
 }
 ```
 
 > `provenance` 为可选顶层字段：配置后 `gate_many` 会额外调用 `provenance.verify_manifest()`，
-> 要求本次 GSSAP 计算留下的 `run_manifest.json` 通过复核（`fresh_ok=True`、9 个核心输出存在/非空/
-> SHA-256 未变/mtime 晚于计算开始时刻 `since`）；manifest 相对路径按 `--base`（默认 spec 所在目录）解析。
-> 单独复核：`python -m structcad verify run_manifest.json`。模板工程 `templates/project/qa_spec.json` 未配
-> `provenance`（演示不跑 GSCAD），正式项目必须配置。
+> 要求本次建模 + GSSAP 计算留下的 `run_manifest.json`（schema `structcad-run-manifest/2`）通过复核：
+> `fresh_ok=True`（`outputs_ok and model_ok`）、9 个核心输出存在/非空/SHA-256 未变/mtime ≥ `since`、
+> `.prj/.gsp` mtime ≥ `since` 且本轮有新的 `gsgen_*.cmd`、模型文件哈希未变；manifest 相对路径按
+> `--base`（默认 spec 所在目录）解析。单独复核：`python -m structcad verify run_manifest.json`。
+> 模板工程 `templates/project/qa_spec.json` 未配 `provenance`（演示不跑 GSCAD），正式项目必须配置。
+> 图纸类 PDF 配置 `"sheet": {"min_font": 4.5}`（混合 PDF 可加 `"pages": [3,4,5,6]` 只检查图纸页）；
+> 单独检查：`python -m structcad audit out/04_施工图.pdf --sheet`。
 
 | 检查 | 通过条件 | 说明 |
 | --- | --- | --- |
-| provenance | PASS | `run_manifest.json` 的 `fresh_ok=True` 且输出仍存在/非空/哈希未变/mtime ≥ `since`（拒绝旧结果或事后替换） |
+| provenance | PASS | `run_manifest.json` 的 `fresh_ok=True`（输出与模型均本轮产生）且输出/模型文件仍存在、非空、哈希未变、mtime ≥ `since`（拒绝旧结果、旧模型复用或事后替换） |
+| frame_overflow（`sheet`） | 0 | 图元/文字超出图框（A2 图纸：左 25mm、其余 10mm 外框） |
+| font_small（`sheet`） | 0 | 字号 < `min_font`（默认 4.5pt；1:120 图面标注字高打印后 ≥2.5mm） |
+| titleblock（`sheet`） | 缺失字段为空 | 图签必备字段：工程名称/图名/设计/校对/审核/专业负责人/日期/图号/比例/图幅 |
 | overlap hits | 0 | 文本 span 包围盒相交比例 >12% 记为命中；注意全角括号/西文混排可能误报，需放大目检确认 |
 | offpage | 0 | 文本超出页面边界 |
 | blank | 0 | 正文区无文字且无矢量/图片 |
@@ -66,8 +74,9 @@
 5. 同一处连续 3 次修不好 → 回到版式/数据结构层重排（例如改为横向页、拆表、改图幅）。
 
 ## 4. 最终提交前核对
-- [ ] `run_manifest.json` 存在且 `fresh_ok=True`、`python -m structcad verify` PASS（本次 GSSAP 新算，非历史输出）
+- [ ] `run_manifest.json` 存在且 `fresh_ok=True`（`outputs_ok` 且 `model_ok`）、`python -m structcad verify` PASS（本轮 GsGen 重建模型 + GSSAP 新算，非历史模型/输出）
 - [ ] 全部正式文件 `qa` PASS（含 provenance 门禁），报告已保存
+- [ ] 图纸 PDF 的 `sheet` 检查 PASS：`frame_overflow=0`、`font_small=0`、`titleblock` 字段完整
 - [ ] 页数/张数符合赛题（如 05=4 张、04=7 张）
 - [ ] 内部说明文档（00_*）不在提交包内
 - [ ] 01 模型 zip 可解压恢复（README.txt 存在）
