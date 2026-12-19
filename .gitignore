@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.idea/
+.vscode/
+renders/
+out/
+*.log
+agent_ping.txt
+adapters/gscad/gsgen/bin/
+adapters/gscad/gsgen/obj/
+adapters/gscad/logs/
