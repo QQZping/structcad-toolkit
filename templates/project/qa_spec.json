@@ -1,0 +1,21 @@
+{
+  "defaults": {
+    "fill_low": 0.05,
+    "text_low_min": 20,
+    "ignore_low_pages": [1]
+  },
+  "files": [
+    {
+      "name": "02_计算书.pdf",
+      "path": "out/02_计算书.pdf",
+      "toc_pages": 1,
+      "min_pages": 4
+    },
+    {
+      "name": "04_施工图_模板图.pdf",
+      "path": "out/04_施工图_模板图.pdf",
+      "fill_low": 0.30,
+      "min_pages": 1
+    }
+  ]
+}

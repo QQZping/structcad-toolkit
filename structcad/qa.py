@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""Standardised QA gate for calculation books / drawing PDFs.
+
+A single JSON spec describes the files and per-file thresholds; ``gate_many`` returns
+a pass/fail report.  This is the machine-enforced part of the workflow standard
+(see SKILL.md / workflow/08_qa_gates.md): no deliverable is considered done until the
+gate returns ``ok = True``.
+
+Spec example (``qa_spec.json``)::
+
+    {
+      "defaults": {"fill_low": 0.55, "text_low_min": 60, "ignore_low_pages": [1]},
+      "files": [
+        {"name": "02_计算书.pdf", "path": "out/02_计算书.pdf", "toc_pages": 1, "min_pages": 10},
+        {"name": "04_施工图.pdf", "path": "out/04_施工图.pdf", "fill_low": 0.30, "min_pages": 7}
+      ]
+    }
+
+Checks enforced by default: overlap hits=0, off-page text=0, blank pages=0,
+TEXT-LOW pages=0, kinsoku violations=0, TOC printed page mismatches=0,
+low-fill pages=0, and optional min_pages.
+"""
+import json
+import os
+
+from . import audit
+
+
+DEFAULT_SPEC = {
+    "overlap": {"max_hits": 0, "max_offpage": 0},
+    "blank": {"allow_blank": 0, "allow_text_low": 0},
+    "fill": {"max_low_pages": 0},
+    "kinsoku": {"max_violations": 0},
+    "toc": {"max_bad": 0},
+}
+
+
+def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60,
+         min_pages=None):
+    """run the QA gate on one PDF; returns a structured report."""
+    spec = spec or DEFAULT_SPEC
+    violations = []
+    if not os.path.isfile(pdf):
+        return {"pdf": pdf, "ok": False, "violations": [{"check": "exists", "detail": "file not found"}],
+                "summary": {}}
+    res = audit.audit_all(pdf, toc_pages=toc_pages, fill_low=fill_low,
+                          ignore_low_pages=tuple(ignore_low_pages), text_low_min=text_low_min)
+    n_pages = res["blank"]["pages"]
+    ov = res["overlap"]
+    if len(ov["hits"]) > spec["overlap"]["max_hits"]:
+        violations.append({"check": "overlap", "count": len(ov["hits"]), "items": ov["hits"][:10]})
+    if len(ov["offpage"]) > spec["overlap"]["max_offpage"]:
+        violations.append({"check": "offpage", "count": len(ov["offpage"]), "items": ov["offpage"][:10]})
+    if len(res["blank"]["blank"]) > spec["blank"]["allow_blank"]:
+        violations.append({"check": "blank", "pages": res["blank"]["blank"]})
+    if len(res["blank"]["text_low"]) > spec["blank"]["allow_text_low"]:
+        violations.append({"check": "text_low", "pages": res["blank"]["text_low"]})
+    if len(res["fill"]["low"]) > spec["fill"]["max_low_pages"]:
+        violations.append({"check": "fill_low", "pages": res["fill"]["low"],
+                           "detail": [{"page": it["page"], "fill": it["fill"]}
+                                      for it in res["fill"]["items"] if it["low"]][:20]})
+    if len(res["kinsoku"]["violations"]) > spec["kinsoku"]["max_violations"]:
+        violations.append({"check": "kinsoku", "count": len(res["kinsoku"]["violations"]),
+                           "items": res["kinsoku"]["violations"][:10]})
+    if toc_pages:
+        tc = res.get("toc", {})
+        if tc.get("bad", 0) > spec["toc"]["max_bad"] or tc.get("entries", 0) == 0:
+            violations.append({"check": "toc", "entries": tc.get("entries", 0), "bad": tc.get("bad", 0),
+                               "detail": [d for d in tc.get("details", []) if not d["ok"]][:10]})
+    if min_pages and n_pages < int(min_pages):
+        violations.append({"check": "min_pages", "pages": n_pages, "required": int(min_pages)})
+    summary = {
+        "pages": n_pages,
+        "overlap_hits": len(ov["hits"]),
+        "offpage": len(ov["offpage"]),
+        "blank": res["blank"]["blank"],
+        "text_low": res["blank"]["text_low"],
+        "low_fill_pages": res["fill"]["low"],
+        "kinsoku": len(res["kinsoku"]["violations"]),
+    }
+    if toc_pages:
+        summary["toc_entries"] = res.get("toc", {}).get("entries", 0)
+        summary["toc_bad"] = res.get("toc", {}).get("bad", 0)
+    return {"pdf": pdf, "ok": not violations, "violations": violations, "summary": summary, "detail": res}
+
+
+def gate_many(spec_or_items, base_dir="", spec=None):
+    """run the QA gate over a list of files.
+
+    spec_or_items: dict with optional 'defaults' and 'files' (or a plain list of file dicts).
+    Relative paths are resolved against ``base_dir``.
+    """
+    if isinstance(spec_or_items, dict) and "files" in spec_or_items:
+        defaults = dict(spec_or_items.get("defaults") or {})
+        files = spec_or_items["files"]
+    else:
+        defaults, files = {}, list(spec_or_items)
+    results = []
+    for item in files:
+        it = dict(defaults)
+        it.update(item)
+        path = it["path"]
+        if base_dir and not os.path.isabs(path):
+            path = os.path.join(base_dir, path)
+        r = gate(path, spec=spec, toc_pages=it.get("toc_pages"), fill_low=float(it.get("fill_low", 0.55)),
+                 ignore_low_pages=it.get("ignore_low_pages", (1,)), text_low_min=int(it.get("text_low_min", 60)),
+                 min_pages=it.get("min_pages"))
+        r["name"] = it.get("name", os.path.basename(path))
+        results.append(r)
+    return {"ok": all(r["ok"] for r in results), "results": results}
+
+
+def format_report(rep):
+    lines = []
+    for r in rep.get("results", [rep]):
+        st = "PASS" if r["ok"] else "FAIL"
+        lines.append("[%s] %s  %s" % (st, r.get("name", ""), r.get("pdf", "")))
+        sm = r.get("summary", {})
+        if sm:
+            lines.append("       pages=%(pages)s overlap=%(overlap_hits)s offpage=%(offpage)s "
+                         "blank=%(blank)s text_low=%(text_low)s low_fill=%(low_fill_pages)s "
+                         "kinsoku=%(kinsoku)s" % sm)
+            if "toc_bad" in sm:
+                lines.append("       toc_entries=%s toc_bad=%s" % (sm.get("toc_entries"), sm.get("toc_bad")))
+        for v in r.get("violations", []):
+            lines.append("       VIOLATION %s: %s" % (v.get("check"), json.dumps(v, ensure_ascii=False)[:220]))
+    lines.append("QA GATE: %s" % ("PASS" if rep.get("ok") else "FAIL"))
+    return "\n".join(lines)
+
+
+def load_spec(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)

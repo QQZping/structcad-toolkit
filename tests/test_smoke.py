@@ -117,5 +117,50 @@ class TestMcpServer(unittest.TestCase):
             self.assertTrue(payload["blank"]["ok"])
 
 
+class TestDrawingAndQaGate(unittest.TestCase):
+    def test_sheet_and_gate(self):
+        with tempfile.TemporaryDirectory() as td:
+            from reportlab.lib.pagesizes import A2, landscape
+            from reportlab.pdfgen import canvas
+            from structcad import drawing as dr, qa
+            pdf = os.path.join(td, "sheet.pdf")
+            pw, ph = landscape(A2)
+            c = canvas.Canvas(pdf, pagesize=(pw, ph))
+            dr.frame_sheet(c, pw, ph, "结施-01", "测试模板图", scale="1:120", proj="测试工程", signer="张三")
+            xs, xlb = [0.0, 4.0, 8.0], ["1", "2", "3"]
+            ys, ylb = [0.0, 5.0], ["A", "B"]
+            v = dr.View(c, -4, -4, 12, 9, (215, 310, 1080, 960))
+            dr.axis_grid(c, v, xs, ys, xlb, ylb, x_off=(26, 46, 66), y_off=(26, 46, 66),
+                         bubble_off=88, bottom=True, left=True)
+            walls = [{"x1": 0, "y1": 0, "x2": 8, "y2": 0, "t": 0.2},
+                     {"x1": 0, "y1": 0, "x2": 0, "y2": 5, "t": 0.2},
+                     {"x1": 8, "y1": 0, "x2": 8, "y2": 5, "t": 0.2},
+                     {"x1": 0, "y1": 5, "x2": 8, "y2": 5, "t": 0.2}]
+            dr.draw_walls(v, walls, fill=0.42)
+            dr.draw_beams(v, [{"x1": 0, "y1": 2.5, "x2": 8, "y2": 2.5}])
+            dr.arrow(c, v.X(4), v.Y(2.5) + 16, v.X(4), v.Y(2.5) + 2)
+            c.setFont(report.SONG, 6)
+            c.drawCentredString(v.X(4), v.Y(2.5) + 18, "KL1 300×600")
+            c.showPage()
+            c.save()
+            rep = qa.gate(pdf, fill_low=0.20)
+            self.assertTrue(rep["ok"], rep["violations"])
+
+
+class TestTemplatePipeline(unittest.TestCase):
+    def test_run_all(self):
+        with tempfile.TemporaryDirectory() as td:
+            tpl = os.path.join(ROOT, "templates", "project")
+            env = dict(os.environ)
+            env["PYTHONPATH"] = ROOT + os.pathsep + env.get("PYTHONPATH", "")
+            r = subprocess.run([sys.executable, os.path.join(tpl, "run_all.py"), "--out", td],
+                               cwd=tpl, env=env, capture_output=True, timeout=240)
+            out = r.stdout.decode("utf-8", "replace")
+            self.assertEqual(r.returncode, 0, out + r.stderr.decode("utf-8", "replace"))
+            self.assertIn("QA GATE: PASS", out)
+            self.assertTrue(os.path.isfile(os.path.join(td, "02_计算书.pdf")))
+            self.assertTrue(os.path.isfile(os.path.join(td, "04_施工图_模板图.pdf")))
+
+
 if __name__ == "__main__":
     unittest.main()

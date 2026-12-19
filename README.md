@@ -13,6 +13,9 @@ A toolkit for Chinese structural calculation deliverables:
   page fill ratio, kinsoku violations, and TOC printed-vs-actual page mismatches.
 - **MCP server** — exposes the above as Model Context Protocol tools (`pdf_audit`, `pdf_render`,
   `gssap_parse`, `docx_review`, plus optional Windows adapters `uia_agent`, `gscad_compute`).
+- **AI workflow standard** — `SKILL.md` + `workflow/01～09` encode the full "zero → review → submit"
+  process (phases, drawing/layout rules, numeric QA gates, pitfalls catalogue) so an AI agent can run
+  it without inventing typography; `templates/project/` is a runnable scaffold (`python run_all.py`).
 - **Optional adapters** — an elevated Windows UI automation agent (for high-integrity CAD windows)
   and a headless GSCAD compute pipeline (`sscad64 → NSSlab64 → GSSAP`) with a GsGen model-generation client.
 
@@ -54,9 +57,31 @@ python -m structcad docx review.docx --out review_out
 # 5) 页面文字预览
 python -m structcad outline out/02_计算书.pdf
 
-# 6) 启动 MCP stdio 服务
+# 6) 标准 QA 门禁（按 qa_spec.json 批量检查并返回 PASS/FAIL）
+python -m structcad qa qa_spec.json
+
+# 7) 启动 MCP stdio 服务
 python -m structcad mcp
+
+# 8) 运行可运行项目模板（生成计算书 + A2 图纸 + 门禁）
+python templates/project/run_all.py
 ```
+
+## AI 标准工作流（推荐用法）
+
+安装好三款软件（广厦 GSCAD/GSSAP、Autodesk Revit、AutoCAD）并 `pip install -e .` 后，
+让 AI 代理按下面的固定流程执行即可，无需临场设计版式：
+
+1. AI 读取 [`SKILL.md`](SKILL.md)（含 frontmatter 的 skill 定义，可直接作为 AI Skill 使用）与 `workflow/`；
+2. 复制 `templates/project/` 为项目目录，把赛题图纸/地勘/模型参数填入 `project.json`、`data/*.json`；
+3. 按 Phase 0～7 执行：建模 → GSSAP 计算（结构红线全过）→ 依次生成 02/03/04/05/06/01 →
+   每件过 `python -m structcad qa qa_spec.json` → 170dpi 放大目检 → 修根因 → 重新生成；
+4. 所有版式规则（版心 476.2pt、满宽表格、目录点线、禁则、图框/图签/轴网/箭头引注）与
+   数值门禁（互叠 0、空白 0、低填充 0、禁则 0、目录页码 0 错误）已内置，不依赖人工调参。
+
+> 说明：仓库提供的是 **工具 + 标准 + 模板 + 门禁**。项目数据（图纸、地勘、模型、GSSAP 输出）
+> 必须由 AI 从赛题资料中提取或由用户提供，AI 不能凭空生成工程数据；在此前提下，版式与绘图质量
+> 由标准与门禁保证，达到“按流程执行即合格”的一致性。
 
 ### Python API 示例
 
@@ -109,19 +134,25 @@ print(audit.format_report(res))
 
 ```
 structcad-toolkit/
+├─ SKILL.md                   # AI Skill 定义：8 阶段固定流程 + 5 道门禁 + 目检迭代环
+├─ AGENTS.md                  # 给 AI 编码代理的仓库须知
+├─ workflow/                  # 固定流程细则 01～09（建模/计算/计算书/基础/施工图/深化/思考题/门禁/踩坑）
+├─ templates/project/         # 可运行项目骨架（project.json + data + gen_calc/gen_sheet + qa_spec + run_all）
 ├─ structcad/                 # 核心 Python 包（跨平台，仅依赖 Python + 三个 pip 包）
 │  ├─ gssap.py                #   GSSAP 文本解析 + ReportLab 表格流式对象
 │  ├─ report.py               #   ReportLab 中文文档构建器（Book / 目录点线 / 禁则补丁）
+│  ├─ drawing.py              #   2D 结构绘图工具（图框/图签/轴网/墙梁板/箭头引注/表格/图例）
 │  ├─ audit.py                #   PDF 版面质检（overlap/blank/fill/kinsoku/toc）
+│  ├─ qa.py                   #   标准 QA 门禁（按 spec 批量判定 PASS/FAIL）
 │  ├─ render.py               #   PDF 页面渲染与文字预览
 │  ├─ docx_review.py          #   Word 审阅意见提取
 │  ├─ mcp_server.py           #   MCP stdio 服务（6 个工具）
-│  └─ __main__.py             #   命令行入口
+│  └─ __main__.py             #   命令行入口（audit/render/parse/docx/qa/mcp/agent）
 ├─ adapters/
 │  ├─ uia_agent/              # Windows 提权 UI 自动化代理（HTTP 127.0.0.1:8765）
 │  └─ gscad/                  # 广厦 GSCAD 无头计算管线 + GsGen 建模客户端（源码）
 ├─ examples/                  # 示例 GSSAP 文本与一键演示脚本
-├─ tests/                     # 冒烟测试（unittest）
+├─ tests/                     # 冒烟测试（unittest：解析/排版/审计/门禁/模板/MCP）
 ├─ pyproject.toml / requirements.txt
 └─ LICENSE (MIT)
 ```

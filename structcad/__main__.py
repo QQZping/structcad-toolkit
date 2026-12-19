@@ -75,6 +75,19 @@ def _cmd_docx(args):
     return 0
 
 
+def _cmd_qa(args):
+    from . import qa
+    spec = qa.load_spec(args.spec)
+    base = os.path.dirname(os.path.abspath(args.spec))
+    rep = qa.gate_many(spec, base_dir=args.base or base)
+    if args.json:
+        print(json.dumps({k: v for k, v in rep.items() if k != "detail"}, ensure_ascii=False, indent=1,
+                         default=str))
+    else:
+        print(qa.format_report(rep))
+    return 0 if rep["ok"] else 1
+
+
 def _cmd_agent(args):
     kw = {}
     for a in args.kv:
@@ -105,7 +118,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.0.0")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.1.0")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")
@@ -141,6 +154,12 @@ def main(argv=None):
     p.add_argument("docx")
     p.add_argument("--out", default=None)
     p.set_defaults(fn=_cmd_docx)
+
+    p = sub.add_parser("qa", help="run the standard QA gate described by a qa_spec.json")
+    p.add_argument("spec")
+    p.add_argument("--base", default=None, help="base directory for relative paths (default: spec dir)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_qa)
 
     p = sub.add_parser("mcp", help="run MCP stdio server")
     p.set_defaults(fn=lambda a: (__import__("structcad.mcp_server", fromlist=["main"]).main(), 0)[1])
