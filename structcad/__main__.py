@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""Command line interface: python -m structcad <command> [options]
+
+Commands:
+  audit   <pdf> [--toc N] [--fill-low 0.55] [--json]
+  render  <pdf> [--pages 1,2] [--out DIR] [--tag page] [--dpi 110] [--clip x0,y0,x1,y1]
+  outline <pdf>
+  parse   <gssap.txt> [--encoding gbk] [--keep-modesum] [-o out.json]
+  docx    <review.docx> [--out DIR]
+  mcp                      run the MCP stdio server
+  agent   <op> [k=v ...]   call the elevated Windows UI agent (adapters/uia_agent)
+  version
+"""
+import argparse
+import json
+import os
+import sys
+
+
+def _cmd_audit(args):
+    from . import audit
+    ign = tuple(int(x) for x in args.ignore_low_pages.split(",") if x.strip())
+    res = audit.audit_all(args.pdf, toc_pages=args.toc, fill_low=args.fill_low,
+                          ignore_low_pages=ign, text_low_min=args.text_low_min)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+    else:
+        print(audit.format_report(res))
+    return 0 if res["ok"] else 1
+
+
+def _cmd_render(args):
+    from . import render
+    pages = [int(x) for x in args.pages.split(",")] if args.pages else None
+    clip = tuple(float(x) for x in args.clip.split(",")) if args.clip else None
+    paths = render.render_pages(args.pdf, pages=pages, out_dir=args.out, tag=args.tag, dpi=args.dpi, clip=clip)
+    for p in paths:
+        print(p)
+    return 0
+
+
+def _cmd_outline(args):
+    from . import render
+    for it in render.outline(args.pdf):
+        print("%3d | %s" % (it["page"], it["text"]))
+    return 0
+
+
+def _cmd_parse(args):
+    from . import gssap
+    with open(args.txt, "rb") as f:
+        raw = f.read()
+    txt = raw.decode(args.encoding, "replace")
+    items = gssap.parse_gssap(txt)
+    if not args.keep_modesum:
+        items = gssap.drop_modesum(items)
+    data = gssap.items_to_json(items)
+    counts = {}
+    for it in data:
+        counts[it["type"]] = counts.get(it["type"], 0) + 1
+    out = {"path": args.txt, "counts": counts, "items": data}
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        print("written", args.output, counts)
+    else:
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+    return 0
+
+
+def _cmd_docx(args):
+    from . import docx_review
+    res = docx_review.extract(args.docx, out_dir=args.out)
+    print(docx_review.to_text(res))
+    return 0
+
+
+def _cmd_agent(args):
+    kw = {}
+    for a in args.kv:
+        if "=" in a:
+            k, v = a.split("=", 1)
+            try:
+                v = json.loads(v)
+            except Exception:
+                pass
+            kw[k] = v
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    uia = os.path.join(root, "adapters", "uia_agent")
+    if uia not in sys.path:
+        sys.path.insert(0, uia)
+    try:
+        from ui import ui
+    except Exception as e:
+        print("uia client not available: %s" % e, file=sys.stderr)
+        return 2
+    print(json.dumps(ui(args.op, **kw), ensure_ascii=False, indent=1))
+    return 0
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.0.0")
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("audit", help="audit a PDF for layout problems")
+    p.add_argument("pdf")
+    p.add_argument("--toc", type=int, default=None, help="number of TOC pages")
+    p.add_argument("--fill-low", type=float, default=0.55)
+    p.add_argument("--text-low-min", type=int, default=60)
+    p.add_argument("--ignore-low-pages", default="1")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_audit)
+
+    p = sub.add_parser("render", help="render PDF pages to PNG")
+    p.add_argument("pdf")
+    p.add_argument("--pages", default=None)
+    p.add_argument("--out", default="renders")
+    p.add_argument("--tag", default="page")
+    p.add_argument("--dpi", type=int, default=110)
+    p.add_argument("--clip", default=None)
+    p.set_defaults(fn=_cmd_render)
+
+    p = sub.add_parser("outline", help="print text preview of every page")
+    p.add_argument("pdf")
+    p.set_defaults(fn=_cmd_outline)
+
+    p = sub.add_parser("parse", help="parse GSSAP text output to JSON")
+    p.add_argument("txt")
+    p.add_argument("--encoding", default="gbk")
+    p.add_argument("--keep-modesum", action="store_true")
+    p.add_argument("-o", "--output", default=None)
+    p.set_defaults(fn=_cmd_parse)
+
+    p = sub.add_parser("docx", help="extract review comments from a .docx")
+    p.add_argument("docx")
+    p.add_argument("--out", default=None)
+    p.set_defaults(fn=_cmd_docx)
+
+    p = sub.add_parser("mcp", help="run MCP stdio server")
+    p.set_defaults(fn=lambda a: (__import__("structcad.mcp_server", fromlist=["main"]).main(), 0)[1])
+
+    p = sub.add_parser("agent", help="call the elevated Windows UI agent")
+    p.add_argument("op")
+    p.add_argument("kv", nargs="*")
+    p.set_defaults(fn=_cmd_agent)
+
+    args = ap.parse_args(argv)
+    if not getattr(args, "fn", None):
+        ap.print_help()
+        return 0
+    return args.fn(args) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

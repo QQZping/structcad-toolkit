@@ -1,0 +1,4 @@
+reportlab>=3.6
+pymupdf>=1.23
+python-docx>=1.0
+pillow>=9.0

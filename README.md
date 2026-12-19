@@ -1,0 +1,178 @@
+# structcad-toolkit
+
+**结构计算书自动化与 PDF 版面质检工具集** —— 面向广厦 GSCAD / GSSAP 等结构计算软件输出，
+提供「文本解析 → 规范表格排版 → PDF 版面自动审计 → MCP 工具服务」的一体化工具链。
+
+A toolkit for Chinese structural calculation deliverables:
+
+- **GSSAP parser** — turn fixed-width GBK text reports into structured JSON / ReportLab tables
+  (key-value blocks, multi-row merged headers, stacked two-row records, `合计` total rows, modal blocks).
+- **ReportLab CJK book builder** — A4/landscape engineering documents with running header/footer,
+  cover, detailed TOC with dot leaders and real page numbers, kinsoku (禁则) handling, full-width tables.
+- **PDF layout QA** — automated checks for text overlap/out-of-bounds, blank or low-text pages,
+  page fill ratio, kinsoku violations, and TOC printed-vs-actual page mismatches.
+- **MCP server** — exposes the above as Model Context Protocol tools (`pdf_audit`, `pdf_render`,
+  `gssap_parse`, `docx_review`, plus optional Windows adapters `uia_agent`, `gscad_compute`).
+- **Optional adapters** — an elevated Windows UI automation agent (for high-integrity CAD windows)
+  and a headless GSCAD compute pipeline (`sscad64 → NSSlab64 → GSSAP`) with a GsGen model-generation client.
+
+> 本项目只包含工具代码，**不包含**任何商业软件（GSCAD / GSSAP / Revit / AutoCAD）的二进制或许可文件。
+
+---
+
+## 安装
+
+```bash
+git clone https://github.com/<your-name>/structcad-toolkit.git
+cd structcad-toolkit
+pip install -e .            # 或 pip install -r requirements.txt
+```
+
+依赖：Python ≥ 3.9、`reportlab`、`pymupdf`、`python-docx`；Windows UI 适配器另需 `pillow`。
+
+中文字体：默认自动查找 Windows 的 `simhei.ttf / simsun.ttc / simfang.ttf / simkai.ttf`；
+Linux / macOS 可通过环境变量 `STRUCTCAD_FONT_DIR=/path/to/fonts` 指定字体目录
+（需包含同名 TTF，找不到时回退到 ReportLab 内置 CID 字体 `STSong-Light`）。
+
+## 快速开始（CLI）
+
+```bash
+# 1) 审计 PDF 版面（互叠 / 空白页 / 填充率 / 标点禁则 / 目录页码）
+python -m structcad audit out/02_计算书.pdf --toc 1
+python -m structcad audit out/02_计算书.pdf --toc 1 --json > audit.json
+
+# 2) 解析 GSSAP 文本输出为 JSON
+python -m structcad parse examples/gssap_sample.txt -o sample.json
+
+# 3) 渲染 PDF 页面 / 局部放大图
+python -m structcad render out/02_计算书.pdf --pages 1,2 --dpi 110 --out renders
+python -m structcad render out/02_计算书.pdf --pages 13 --dpi 170 --clip 0.14,0.10,0.48,0.36 --out renders
+
+# 4) 提取 Word 审阅意见（文字 + 截图，按正文顺序）
+python -m structcad docx review.docx --out review_out
+
+# 5) 页面文字预览
+python -m structcad outline out/02_计算书.pdf
+
+# 6) 启动 MCP stdio 服务
+python -m structcad mcp
+```
+
+### Python API 示例
+
+```python
+from structcad import report, gssap, audit
+
+# 生成一份带目录、满宽表格、GSSAP 解析表格的 PDF
+bk = report.Book("out/demo.pdf", title="示例计算书", header="示例工程  计算书")
+bk.cover([("示例计算书", 24, report.HEI)], [("结构计算", 14, report.SONG)], "2026")
+bk.h1("1  结构总信息")
+bk.p("以下数据来自 GSSAP 输出，已自动整理为规范表格。")
+with open("examples/gssap_sample.txt", "rb") as f:
+    bk.gssap(f.read().decode("gbk", "replace"))
+bk.build()
+
+# 自动审计
+res = audit.audit_all("out/demo.pdf", toc_pages=1)
+print(audit.format_report(res))
+```
+
+完整可运行示例见 [`examples/make_demo.py`](examples/make_demo.py)。
+
+## MCP 工具服务
+
+`python -m structcad mcp` 在 stdio 上实现 MCP（JSON-RPC 2.0，换行分隔），无需额外 SDK。
+客户端配置示例（Trae / Cursor / Claude Desktop 等支持 stdio MCP 的环境）：
+
+```json
+{
+  "mcpServers": {
+    "structcad": {
+      "command": "python",
+      "args": ["-m", "structcad", "mcp"],
+      "cwd": "/path/to/structcad-toolkit"
+    }
+  }
+}
+```
+
+| 工具 | 作用 | 主要参数 |
+| --- | --- | --- |
+| `pdf_audit` | PDF 版面全套审计，返回 JSON（overlap / blank / fill / kinsoku / toc） | `pdf`, `toc_pages?`, `fill_low?` |
+| `pdf_render` | 渲染页面或裁剪区域为 PNG；或仅列出页面文字预览 | `pdf`, `pages?`, `out_dir?`, `dpi?`, `clip?`, `outline_only?` |
+| `gssap_parse` | 解析 GSSAP 定宽文本为结构化 JSON（标题/键值/表格/合计行） | `path`, `encoding?`, `keep_modesum?` |
+| `docx_review` | 提取 `.docx` 审阅意见：段落顺序、内嵌图片、表格，并可导出图片 | `docx`, `out_dir?` |
+| `uia_agent` | 可选：调用提权 Windows UI 自动化代理（点击/键盘/截图/启动进程等） | `op`, `url?` + 各 op 参数 |
+| `gscad_compute` | 可选：对 `.prj` 运行无头 GSCAD 计算管线并收集指标 | `prj`, `timeout?` |
+
+## 仓库结构
+
+```
+structcad-toolkit/
+├─ structcad/                 # 核心 Python 包（跨平台，仅依赖 Python + 三个 pip 包）
+│  ├─ gssap.py                #   GSSAP 文本解析 + ReportLab 表格流式对象
+│  ├─ report.py               #   ReportLab 中文文档构建器（Book / 目录点线 / 禁则补丁）
+│  ├─ audit.py                #   PDF 版面质检（overlap/blank/fill/kinsoku/toc）
+│  ├─ render.py               #   PDF 页面渲染与文字预览
+│  ├─ docx_review.py          #   Word 审阅意见提取
+│  ├─ mcp_server.py           #   MCP stdio 服务（6 个工具）
+│  └─ __main__.py             #   命令行入口
+├─ adapters/
+│  ├─ uia_agent/              # Windows 提权 UI 自动化代理（HTTP 127.0.0.1:8765）
+│  └─ gscad/                  # 广厦 GSCAD 无头计算管线 + GsGen 建模客户端（源码）
+├─ examples/                  # 示例 GSSAP 文本与一键演示脚本
+├─ tests/                     # 冒烟测试（unittest）
+├─ pyproject.toml / requirements.txt
+└─ LICENSE (MIT)
+```
+
+## 适配器（可选，Windows）
+
+- **`adapters/uia_agent`**：以最高权限运行的计划任务 + 本地 HTTP 代理，解决 Windows UIPI
+  下普通进程无法向高完整性窗口（GSCAD、GSSAP、Revit 等）发送点击/键盘的问题。
+  提供 `windows / screenshot / click / drag / key / type / paste / focus / spawn / run / kill` 等操作。
+  使用前在**管理员 PowerShell** 中运行：
+  ```powershell
+  .\adapters\uia_agent\ensure_agent.ps1
+  ```
+  然后 `python -m structcad agent ping` 或 `python -m structcad agent windows` 验证。
+  详见 [`adapters/uia_agent/README.md`](adapters/uia_agent/README.md)。
+
+- **`adapters/gscad`**：广厦 GSCAD 无头计算管线（`sscad64` 预处理 → `NSSlab64 /close` → `GSSap64 /c 1`，
+  隐藏桌面运行、进度证据判定完成、确定性清理进程、结果指标采集）与 `GsGen` 建模命令客户端。
+  需要本机安装正版广厦 GSCAD 并设置环境变量 `GSCAD_HOME`（默认 `C:\GSCAD`）；
+  `GsGen.exe` 需用 Visual Studio / .NET Framework 4.x x64 依据 `adapters/gscad/gsgen/*.cs` 自行编译。
+  详见 [`adapters/gscad/README.md`](adapters/gscad/README.md)。
+
+## 环境变量
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `STRUCTCAD_FONT_DIR` | 中文字体目录（`simhei.ttf` 等） | 自动查找 `%WINDIR%\Fonts` 等 |
+| `STRUCTCAD_WORK` | 适配器工作目录（日志、结果、截图） | `~/.structcad` |
+| `STRUCTCAD_UIA_URL` | UI 代理地址 | `http://127.0.0.1:8765` |
+| `STRUCTCAD_UIA_PORT` | UI 代理监听端口 | `8765` |
+| `STRUCTCAD_UIA_TASK` | 计划任务名 | `StructCadUiaAgent` |
+| `STRUCTCAD_PYTHON` | 提权代理使用的 Python | `sys.executable` / `pythonw.exe` |
+| `GSCAD_HOME` | GSCAD 安装目录 | `C:\GSCAD` |
+| `STRUCTCAD_GSGEN` | `GsGen.exe` 路径 | `adapters/gscad/gsgen/bin/GsGen.exe` |
+| `STRUCTCAD_PRJ` | 激活许可时使用的 `.prj` | `GSCAD_HOME\PRJ` 下第一个 |
+
+## 设计说明与已知限制
+
+- **`report.Book` 两遍构建**：第一遍生成带空页码的 PDF，再用 PyMuPDF 扫描各标题首次出现页，
+  第二遍写入真实页码；因此目录页码与正文一致，但生成耗时为普通构建的两倍。
+- **`gssap.py` 的列归属**按显示列宽（CJK=2、ASCII=1）最大重叠推断，适用于等宽文本报表；
+  若上游改了报表格式，可能需要调整 `build_table` / `parse_gssap` 的启发式规则。
+- **`audit.py` 的 overlap 检查**基于 PyMuPDF 的 span 包围盒，个别含全角括号/西文混排的标题
+  可能产生“包围盒相交但视觉不相交”的误报，需结合 `pdf_render` 放大目检确认。
+- **`audit_fill`** 以页面底部内容位置估算填充率，封面、目录等页面天然偏低，可按需设置阈值或排除。
+- **`uia_agent`** 仅限 Windows，且以高权限运行——请仅在受信任的本机环境使用，不要把 8765 端口暴露到公网。
+- **`adapters/gscad`** 依赖商业软件与许可，仓库不附带任何 GSCAD 二进制/DLL/许可文件；
+  `compute.ensure_license()` 中的云许可登录逻辑仅作示例，请按自己的许可方式调整。
+- 本工具链最初用于第九届全国大学生结构设计信息技术大赛（A 类）交付物制作，
+  覆盖计算书、基础计算书、平法施工图、深化设计图与思考题解答的生成与质检。
+
+## 许可
+
+[MIT](LICENSE)
