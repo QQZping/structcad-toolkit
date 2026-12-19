@@ -10,6 +10,7 @@ Commands:
   qa      <qa_spec.json> [--base DIR] [--json]
   manifest <prj> [--since T] [--out FILE] [--metrics FILE] [--qa-report FILE] [--note TEXT]
   verify  <run_manifest.json> [--json]
+  score   <dir> [--spec FILE] [--manifest FILE] [--out score.json] [--md score.md] [--min-score 60] [--json]
   mcp                      run the MCP stdio server
   agent   <op> [k=v ...]   call the elevated Windows UI agent (adapters/uia_agent)
   version
@@ -127,6 +128,26 @@ def _cmd_verify(args):
     return 0 if rep["ok"] else 1
 
 
+def _cmd_score(args):
+    from . import score
+    spec = None
+    if args.spec:
+        with open(args.spec, "r", encoding="utf-8") as f:
+            spec = json.load(f)
+    rep = score.score_dir(args.dir, spec=spec, manifest=args.manifest, min_pass=args.min_score)
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        print(score.format_report(rep))
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(rep, f, ensure_ascii=False, indent=1)
+    if args.md:
+        with open(args.md, "w", encoding="utf-8") as f:
+            f.write(score.to_markdown(rep))
+    return 0 if rep["pass"] else 1
+
+
 def _cmd_agent(args):
     kw = {}
     for a in args.kv:
@@ -157,7 +178,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.4.1")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.5.1")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")
@@ -216,6 +237,16 @@ def main(argv=None):
     p.add_argument("manifest")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_verify)
+
+    p = sub.add_parser("score", help="objective deterministic score (0-100) of a deliverables directory")
+    p.add_argument("dir", help="directory containing 01_*.zip and 02..06_*.pdf (or its out/ subdir)")
+    p.add_argument("--spec", default=None, help="optional score spec JSON (min_pages / required_text / fill_low ...)")
+    p.add_argument("--manifest", default=None, help="optional run_manifest.json path for provenance points")
+    p.add_argument("--out", default=None, help="write the JSON report to this path")
+    p.add_argument("--md", default=None, help="write a Markdown report to this path")
+    p.add_argument("--min-score", type=float, default=60.0, help="pass threshold, default 60")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_score)
 
     p = sub.add_parser("mcp", help="run MCP stdio server")
     p.set_defaults(fn=lambda a: (__import__("structcad.mcp_server", fromlist=["main"]).main(), 0)[1])

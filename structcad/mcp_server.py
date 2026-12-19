@@ -8,6 +8,8 @@ Exposes the structcad toolkit as MCP tools:
   docx_review    extract review comments + screenshots from a .docx
   uia_agent      optional: talk to the elevated Windows UI agent (adapters/uia_agent)
   gscad_compute  optional: run the headless GSCAD/GSSAP pipeline (adapters/gscad)
+  provenance_manifest / provenance_verify  run manifest creation and verification
+  deliverable_score  objective deterministic 0-100 scoring of generated deliverables
 
 No third-party MCP SDK is required; speak the protocol directly so the server can
 run anywhere Python + the core dependencies are installed.
@@ -153,6 +155,23 @@ TOOLS = [
             "required": ["manifest"],
         },
     },
+    {
+        "name": "deliverable_score",
+        "description": "Objective deterministic scoring (0-100, grade A/B/C/D) of a deliverables directory "
+                       "(01_*.zip + 02..06_*.pdf, optional run_manifest.json): completeness, layout QA, "
+                       "drawing-sheet checks, provenance manifest, content keywords and file structure. "
+                       "No LLM or subjective judgement; same files always give the same score.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dir": {"type": "string", "description": "directory with deliverables (or its out/ subdir)"},
+                "spec": {"type": "object", "description": "optional score spec overrides (min_pages, required_text, fill_low...)"},
+                "manifest": {"type": "string", "description": "optional run_manifest.json path"},
+                "min_score": {"type": "number", "description": "pass threshold, default 60"},
+            },
+            "required": ["dir"],
+        },
+    },
 ]
 
 
@@ -270,6 +289,12 @@ def _tool_provenance_verify(args):
     return _prov.verify_manifest(args["manifest"])
 
 
+def _tool_deliverable_score(args):
+    from . import score as _score
+    return _score.score_dir(args["dir"], spec=args.get("spec"), manifest=args.get("manifest"),
+                            min_pass=float(args.get("min_score", 60)))
+
+
 HANDLERS = {
     "pdf_audit": _tool_pdf_audit,
     "pdf_render": _tool_pdf_render,
@@ -279,6 +304,7 @@ HANDLERS = {
     "gscad_compute": _tool_gscad_compute,
     "provenance_manifest": _tool_provenance_manifest,
     "provenance_verify": _tool_provenance_verify,
+    "deliverable_score": _tool_deliverable_score,
 }
 
 

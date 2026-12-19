@@ -117,16 +117,19 @@ class TestMcpServer(unittest.TestCase):
                             "arguments": {"prj": prj, "since": str(time.time() - 10), "out": manifest}}},
                 {"jsonrpc": "2.0", "id": 5, "method": "tools/call",
                  "params": {"name": "provenance_verify", "arguments": {"manifest": manifest}}},
+                {"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                 "params": {"name": "deliverable_score", "arguments": {"dir": td}}},
             ]
             inp = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs).encode("utf-8")
             out, err = proc.communicate(inp, timeout=60)
             lines = [json.loads(l) for l in out.decode("utf-8").splitlines() if l.strip()]
-            self.assertGreaterEqual(len(lines), 5)
+            self.assertGreaterEqual(len(lines), 6)
             by_id = {m.get("id"): m for m in lines}
             self.assertIn("result", by_id[1])
             self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "structcad-toolkit")
             names = [t["name"] for t in by_id[2]["result"]["tools"]]
-            for tool in ("pdf_audit", "gssap_parse", "gscad_compute", "provenance_manifest", "provenance_verify"):
+            for tool in ("pdf_audit", "gssap_parse", "gscad_compute", "provenance_manifest", "provenance_verify",
+                         "deliverable_score"):
                 self.assertIn(tool, names)
             res = by_id[3]["result"]
             self.assertFalse(res.get("isError"))
@@ -141,6 +144,12 @@ class TestMcpServer(unittest.TestCase):
             self.assertFalse(res5.get("isError"), res5)
             p5 = json.loads(res5["content"][0]["text"])
             self.assertTrue(p5["ok"], p5.get("violations"))
+            res6 = by_id[6]["result"]
+            self.assertFalse(res6.get("isError"), res6)
+            p6 = json.loads(res6["content"][0]["text"])
+            self.assertEqual(p6["schema"], "structcad-score/1")
+            self.assertGreaterEqual(p6["score"], 0.0)
+            self.assertLessEqual(p6["score"], 100.0)
 
 
 class TestDrawingAndQaGate(unittest.TestCase):
@@ -401,6 +410,66 @@ class TestSheetQuality(unittest.TestCase):
             tb = audit.audit_titleblock(bare)
             self.assertFalse(tb["ok"])
             self.assertIn("图号", tb["missing"])
+
+
+class TestObjectiveScore(unittest.TestCase):
+    def test_empty_dir_scores_zero(self):
+        from structcad import score
+        with tempfile.TemporaryDirectory() as td:
+            rep = score.score_dir(td)
+            self.assertEqual(rep["score"], 0.0)
+            self.assertEqual(rep["grade"], "D")
+            self.assertFalse(rep["pass"])
+            self.assertIn("Objective score", score.format_report(rep))
+
+    def test_manifest_provenance_points(self):
+        from structcad import provenance, score
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            now = time.time()
+            for name in ("Tower.prj", "Tower.gsp", "gsgen_120000.cmd"):
+                p = os.path.join(td, name)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(name)
+                os.utime(p, (now + 1, now + 1))
+            for p in provenance.find_outputs(prj):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("out")
+                os.utime(p, (now + 1, now + 1))
+            man = provenance.create_manifest(prj, since=now, metrics={"summary": {"T1": 1.0}})
+            self.assertTrue(man["fresh_ok"])
+            rep = score.score_dir(td, manifest=man["manifest_path"])
+            self.assertEqual(rep["categories"]["provenance"]["score"], 15.0)
+            self.assertEqual(rep["categories"]["completeness"]["score"], 0.0)
+
+    def test_template_pipeline_score_and_cli(self):
+        from structcad import score
+        with tempfile.TemporaryDirectory() as td:
+            tpl = os.path.join(ROOT, "templates", "project")
+            env = dict(os.environ)
+            env["PYTHONPATH"] = ROOT + os.pathsep + env.get("PYTHONPATH", "")
+            r = subprocess.run([sys.executable, os.path.join(tpl, "run_all.py"), "--out", td],
+                               cwd=tpl, env=env, capture_output=True, timeout=240)
+            self.assertEqual(r.returncode, 0, r.stdout.decode("utf-8", "replace")[-600:])
+            rep = score.score_dir(td)
+            self.assertGreaterEqual(rep["score"], 75.0, score.format_report(rep))
+            self.assertEqual(rep["categories"]["layout"]["score"], 25.0)
+            self.assertEqual(rep["categories"]["drawings"]["score"], 15.0)
+            self.assertEqual(rep["categories"]["content"]["score"], 15.0)
+            self.assertEqual(rep["categories"]["provenance"]["score"], 0.0)
+            self.assertEqual(rep["grade"], "B")
+            self.assertTrue(rep["pass"])
+            md = score.to_markdown(rep)
+            self.assertIn("| Category | Score | Max |", md)
+            # CLI: JSON report + exit code 0 above threshold, 1 below
+            r2 = subprocess.run([sys.executable, "-m", "structcad", "score", td, "--json"],
+                                cwd=ROOT, env=env, capture_output=True, timeout=120)
+            self.assertEqual(r2.returncode, 0, r2.stderr.decode("utf-8", "replace")[-400:])
+            payload = json.loads(r2.stdout.decode("utf-8"))
+            self.assertEqual(payload["score"], rep["score"])
+            r3 = subprocess.run([sys.executable, "-m", "structcad", "score", td, "--min-score", "95"],
+                                cwd=ROOT, env=env, capture_output=True, timeout=120)
+            self.assertEqual(r3.returncode, 1)
 
 
 class TestTemplatePipeline(unittest.TestCase):

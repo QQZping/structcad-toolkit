@@ -43,6 +43,7 @@ QA GATE: PASS
 - **表格标准**：`Book.table` / `Book.kv_table` 自动拉满版心宽 476.2pt；`Book.gssap` 把 GSSAP 文本解析为规范表格（复合表头/合计行/自动缩字号/跨页重复表头）；
 - **图准确**：`frame_sheet` / `axis_grid` / `wall_rects` / `draw_walls|beams|slabs` / `LabelPlacer`（文字外置 + 箭头避让）/ `canvas_table` / `legend_frame` / `north` / `scalebar`；`sheet` 门禁检查 `frame_overflow=0`、`font_small=0`、`titleblock` 齐全；
 - **排版规范**：`report.Book`（详细目录点线 + 真实页码、禁则补丁、页眉页脚、横图页）；`qa` 门禁检查 `overlap/offpage/blank/text_low/fill/kinsoku/toc/min_pages`。
+- **客观评分**：`python -m structcad score out/` 按六维度输出 0～100 分（模板输出无 01 zip 与 `run_manifest.json`，通常约 80 分 / B 级）；规则见 `workflow/11_scoring.md`。
 
 > 模板演示阈值（`fill_low=0.05`、`text_low_min=20`）较宽松；正式项目按 `workflow/08_qa_gates.md` 使用 `fill_low=0.55`、`text_low_min=60` 并加 `provenance` 新鲜度门禁。
 

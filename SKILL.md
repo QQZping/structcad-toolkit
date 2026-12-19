@@ -83,6 +83,13 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 - **溯源新鲜度**：`qa_spec.json` 配置 `"provenance": {"manifest": "run_manifest.json"}`，`provenance.verify_manifest` 必须 PASS（schema `/2`；9 个输出存在/非空/哈希未变/晚于 `since`；`.prj/.gsp` 晚于 `since` 且本轮有新 `gsgen_*.cmd`、模型哈希未变）。
 **门禁不过，不进入下一件交付物。**
 
+生成完成后可运行**客观评分**（纯规则、确定性，用于筛选与自检，标准见 `workflow/11_scoring.md`）：
+```bash
+python -m structcad score out/ --json --out score.json --md score.md
+```
+评分维度：交付完整性 20、版面规范 25、图纸规范 15、计算溯源 15、内容标准 15、文件与结构 10；等级 A ≥85 / B ≥70 / C ≥60 / D <60。
+评分不替代人工目检，低于 70 分应定位失分项并修正后重新评分。
+
 ### Phase 6 目检迭代环（AI 视觉复核）
 自动门禁只查“几何/文本”，还必须按 `workflow/08_qa_gates.md` 的目检清单渲染放大图检查：
 1. `python -m structcad render out/xxx.pdf --pages N --dpi 170 --clip x0,y0,x1,y1 --out renders`
@@ -95,6 +102,7 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 - 核对 `out/` 中正式文件（01～06），**内部说明文档（00_*）不得提交**；
 - 核对命名、大小、格式（模型 zip、其余 PDF）、页数/张数（深化图 4 张、施工图 7 张等）；
 - 用 `qa.gate_many` 再跑一次全量门禁并保存报告 JSON；
+- 运行 `python -m structcad score out/ --out score.json --md score.md` 保存客观评分报告（建议 ≥80 分，A/B 级）；
 - 按赛题平台/邮箱提交；提交后记录版本号与时间。
 
 ## 质量红线（速查）
@@ -121,6 +129,6 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 - 不得把 GSCAD 二进制（GsData64.dll/MFC）、许可、赛题原始资料提交到公开仓库。
 
 ## 参考
-- 流程细则：`workflow/README.md` 及 `workflow/01～10`（质量项 → 代码/门禁/模板对照见 `workflow/10_quality_map.md`）
+- 流程细则：`workflow/README.md` 及 `workflow/01～11`（质量项 → 代码/门禁/模板对照见 `workflow/10_quality_map.md`，客观评分见 `workflow/11_scoring.md`）
 - 可运行骨架：`templates/project/`（`python templates/project/run_all.py` 一键生成 02～06 + 门禁）
 - 工具 API：`README.md`、`structcad/*.py`

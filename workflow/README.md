@@ -15,6 +15,7 @@
 | [08_qa_gates.md](08_qa_gates.md) | 自动门禁 + 目检清单 + 迭代环 | 全部 |
 | [09_lessons_learned.md](09_lessons_learned.md) | 踩坑与修复目录（症状→根因→修法） | 全部 |
 | [10_quality_map.md](10_quality_map.md) | 质量复现对照表：表格标准 / 图准确 / 排版规范 → 代码 → 门禁 → 模板 | 全部 |
+| [11_scoring.md](11_scoring.md) | 客观评分标准：六维度 0～100 分、扣分公式、等级阈值与 `score_spec.json` | 全部 |
 
 ## 阶段状态机
 

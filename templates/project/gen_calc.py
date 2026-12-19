@@ -19,15 +19,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def _model_figure(c, w, h):
     """placeholder model figure callback (replace with real 3D projection / screenshots)."""
-    c.setFillColorRGB(0.22, 0.48, 0.78)
-    c.rect(60, 50, 120, 150, stroke=0, fill=1)
-    c.setFillColorRGB(0.35, 0.65, 0.45)
-    c.rect(200, 50, 120, 110, stroke=0, fill=1)
-    c.setFillColorRGB(0.85, 0.55, 0.20)
-    c.rect(340, 50, 120, 70, stroke=0, fill=1)
+    for x, rgb, frac in ((60, (0.22, 0.48, 0.78), 0.72), (200, (0.35, 0.65, 0.45), 0.54),
+                         (340, (0.85, 0.55, 0.20), 0.36)):
+        c.setFillColorRGB(*rgb)
+        c.rect(x, 20, 120, h * frac, stroke=0, fill=1)
     c.setFillGray(0)
     c.setFont(report.SONG, 10)
-    c.drawString(60, 215, "计算模型三维示意（模板占位图，正式项目替换为真实模型截图/投影）")
+    c.drawString(60, h - 24, "计算模型三维示意（模板占位图，正式项目替换为真实模型截图/三维投影）")
 
 
 def build(out_pdf, project_dir=HERE):
@@ -57,7 +55,8 @@ def build(out_pdf, project_dir=HERE):
     bk.h1("3  计算模型三维示意")
     bk.p("图 3-1 为通过 DrawFlow 回调嵌入的横向页面示意图；正式项目应替换为至少两个不同角度、"
          "包含所有深化构件类型的彩色模型截图，钢筋细部图需显示实体。")
-    bk.land_fig(_model_figure, 250, cap="图 3-1  计算模型三维示意")
+    bk.land_fig(_model_figure, 360,
+                cap="图 3-1  计算模型三维示意（模板占位图，正式项目替换为真实模型截图或三维投影）")
 
     bk.h1("4  主要计算结果汇总")
     bk.p("下表汇总本次 GSSAP 计算的主要指标（示例数值；正式项目由 results.collect_metrics 生成后填入，"
@@ -73,9 +72,16 @@ def build(out_pdf, project_dir=HERE):
     ], widths=None, align="CENTER", fs=8.2)
     bk.p("结论：主要指标均满足规范限值，计算模型可用于后续施工图与深化设计。")
 
-    bk.h1("5  结论")
+    bk.h1("5  结论与建议")
     bk.p("本模板演示了“数据 → 规范表格 → 版式 → 自动质检”的固定流程。生成后必须通过 qa_spec.json "
          "定义的质量门禁（文字互叠、空白页、填充率、标点禁则、目录页码），未通过不得提交。")
+    bk.p("主要结论如下：")
+    bk.p("（1）结构体系与平面布置合理，周期比、层间位移角、剪重比、刚重比及轴压比均满足规范限值要求；")
+    bk.p("（2）GSSAP 输出的结构总信息、地震作用、位移与水平力效应已全部解析为规范表格，数据可追溯；")
+    bk.p("（3）施工图与深化设计图应与计算模型保持一致，构件编号、截面尺寸及配筋均以本次计算结果为准；")
+    bk.p("（4）后续应完成基础计算书、施工图、深化设计图与思考题解答，并逐项通过自动门禁与放大目检；")
+    bk.p("（5）若调整模型参数或荷载取值，必须重新建模、重新运行 GSSAP 并更新全部交付物，不得复用旧结果。")
+    bk.p("建议在正式提交前再次核对目录页码、表格满宽、图签字段与页数要求，并保存 qa 报告与溯源清单。")
     bk.build(toc_title="目  录")
     return out_pdf
 
