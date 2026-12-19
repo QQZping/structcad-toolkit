@@ -7,6 +7,9 @@ Commands:
   outline <pdf>
   parse   <gssap.txt> [--encoding gbk] [--keep-modesum] [-o out.json]
   docx    <review.docx> [--out DIR]
+  qa      <qa_spec.json> [--base DIR] [--json]
+  manifest <prj> [--since T] [--out FILE] [--metrics FILE] [--qa-report FILE] [--note TEXT]
+  verify  <run_manifest.json> [--json]
   mcp                      run the MCP stdio server
   agent   <op> [k=v ...]   call the elevated Windows UI agent (adapters/uia_agent)
   version
@@ -88,6 +91,35 @@ def _cmd_qa(args):
     return 0 if rep["ok"] else 1
 
 
+def _cmd_manifest(args):
+    from . import provenance
+    metrics = None
+    if args.metrics:
+        with open(args.metrics, "r", encoding="utf-8") as f:
+            metrics = json.load(f)
+    qa_rep = None
+    if args.qa_report:
+        with open(args.qa_report, "r", encoding="utf-8") as f:
+            qa_rep = json.load(f)
+    man = provenance.create_manifest(args.prj, since=args.since, out_path=args.out,
+                                     metrics=metrics, qa_report=qa_rep, note=args.note or "")
+    print(json.dumps({k: v for k, v in man.items() if k != "outputs"}, ensure_ascii=False, indent=1))
+    for o in man["outputs"]:
+        print("  %-34s exists=%s size=%-9s fresh=%s" % (o["name"], o.get("exists"), o.get("size"), o.get("fresh")))
+    print("FRESH:", "PASS" if man["fresh_ok"] else "FAIL", "manifest:", man["manifest_path"])
+    return 0 if man["fresh_ok"] else 1
+
+
+def _cmd_verify(args):
+    from . import provenance
+    rep = provenance.verify_manifest(args.manifest)
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        print(provenance.format_report(rep))
+    return 0 if rep["ok"] else 1
+
+
 def _cmd_agent(args):
     kw = {}
     for a in args.kv:
@@ -118,7 +150,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.1.1")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.2.0")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")
@@ -160,6 +192,20 @@ def main(argv=None):
     p.add_argument("--base", default=None, help="base directory for relative paths (default: spec dir)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_qa)
+
+    p = sub.add_parser("manifest", help="create run_manifest.json and check GSSAP outputs are fresh")
+    p.add_argument("prj", help="path to the GSCAD .prj file")
+    p.add_argument("--since", default=None, help="compute start time (epoch seconds or YYYY-MM-DD[THH:MM:SS])")
+    p.add_argument("--out", default=None, help="manifest path (default: next to .prj)")
+    p.add_argument("--metrics", default=None, help="metrics JSON from results.collect_metrics")
+    p.add_argument("--qa-report", default=None, help="QA report JSON")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_manifest)
+
+    p = sub.add_parser("verify", help="verify a run_manifest.json (freshness / hashes)")
+    p.add_argument("manifest")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_verify)
 
     p = sub.add_parser("mcp", help="run MCP stdio server")
     p.set_defaults(fn=lambda a: (__import__("structcad.mcp_server", fromlist=["main"]).main(), 0)[1])

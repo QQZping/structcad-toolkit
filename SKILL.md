@@ -25,13 +25,16 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 ## 固定流程（按顺序，不可跳阶段）
 
 ### Phase 0 环境自检
+基础环境只需要三款软件（广厦 GSCAD、Autodesk Revit、AutoCAD）+ Python（`pip install -e .`），不需要预置工程脚本或数据。
 1. `python -m structcad --version`；`python -c "from structcad import report; print(report.HEI, report.SONG)"`。
-2. 提权 UI 代理（Windows 适配器）：`adapters\uia_agent\ensure_agent.ps1` → `python -m structcad agent ping`。
-3. 确认 GSCAD 路径：`GSCAD_HOME`（默认 `C:\GSCAD`）；如需建模，确认 `GsGen.exe` 可执行（见 `adapters/gscad/README.md`）。
-4. 在 `project/` 下建立工程目录：`project.json`、`data/`、`out/`、`qa_spec.json`（从 `templates/project/` 复制）。
+2. GsGen 建模运行库：`python adapters\gscad\prepare_gsgen.py`（自动从本机 GSCAD 复制 GsData64.dll/MFC 到随附的 GsGen.exe 旁，输出 `READY`）。
+3. 提权 UI 代理（Windows 适配器，操作高完整性 GSCAD 窗口/启动计算管线）：管理员运行 `adapters\uia_agent\ensure_agent.ps1` → `python -m structcad agent ping`。
+4. 确认 GSCAD 路径 `GSCAD_HOME`（默认 `C:\GSCAD`）与许可已激活（`compute.license_state()` 中 GSSAP=300）。
+5. 在项目目录建立：`project.json`、`data/`、`out/`（空目录）、`qa_spec.json`（从 `templates/project/` 复制）。**禁止**复用其它工程的 `scripts/`、`work/`、`out/`。
 
 ### Phase 1 资料解析 → 数据单一来源
-- 用 AutoCAD / Revit / DXF 解析（或 `adapters/gscad` 的模型提取）把图纸转成 **JSON 数据**：
+- 用 `adapters/autocad/dwg_extract.py`（AutoCAD accoreconsole + ezdxf，`pip install -e .[cad]`）把赛题 DWG 无头转 DXF 并提取 `plan_raw.json`（图层/文字/线/多段线/块），再映射为结构数据；
+- 把图纸转成 **JSON 数据**：
   - `axes`（轴网 x/y 与编号）、`floors`（层号/层高/标高/混凝土强度）、
   - `walls`（x1,y1,x2,y2,t）、`beams`（x1,y1,x2,y2,B,H）、`slabs`（x0,y0,x1,y1,h）、
   - `loads`（恒/活/风/地震参数）、`rooms`（房间名，用于避让）。
@@ -44,10 +47,12 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 - 标准层归并规则（如 35 自然层 → 8 标准层）、荷载折算规则（楼梯/隔墙/砌体）、材料与参数；
 - 模型自检表（层数、墙厚、板厚、梁截面、荷载值、材料等级、地震/风参数）逐项核对。
 
-### Phase 3 计算与结果采集（GSSAP）
+### Phase 3 计算与结果采集（GSSAP）—— 每次必须重新计算，禁止复现旧结果
 按 `workflow/02_compute.md`：
-- `compute.run_gssap(prj)` 无头执行 `sscad64 → NSSlab64 /close → GSSap64 /c 1`；
-- 校验核心输出文件齐全且非空（结构信息/位移/周期地震/水平力/内外力/超筋超限等）；
+- 记录本次计算开始时刻 `since = time.time()`（或 ISO 时间）；
+- 通过 MCP 工具 `gscad_compute` 或 `compute.run_gssap(prj)` 无头执行 `sscad64 → NSSlab64 /close → GSSap64 /c 1`；
+- 调用 `provenance.create_manifest(prj, since=since, metrics=...)` 生成 `run_manifest.json`：校验 9 个核心输出文件全部存在、非空、**修改时间晚于 `since`**，并记录模型文件与输出的 SHA-256；`fresh_ok` 必须为 True；
+- 若 `fresh_ok=False`（输出是旧的/缺失的）→ 必须重新运行计算，**不得**用历史 txt 继续出图；
 - `results.collect_metrics(prj)` 提取指标，对照 **结构红线**（位移角、周期比、剪重比、刚重比、刚度比、轴压比、超筋=0）；不满足 → 回 Phase 2 调模型重算，**不得带病出图**。
 
 ### Phase 4 交付物生成（顺序固定，每件生成后立即过门禁）
@@ -64,7 +69,8 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 `python -m structcad qa qa_spec.json`（等价于 `structcad.qa.gate_many`）。默认红线（见 `workflow/08_qa_gates.md`）：
 - 文字互叠 hits = 0；出界/出框 = 0；空白页 = 0；低文字页 = 0；标点禁则违规 = 0；
 - 目录页码错误 = 0（且目录条目数 > 0）；低填充页 = 0（正文页填充率 ≥ 55%，目标 ≥ 78%）；
-- 页数 ≥ 预期（`min_pages`）。
+- 页数 ≥ 预期（`min_pages`）；
+- **溯源新鲜度**：`qa_spec.json` 配置 `"provenance": {"manifest": "run_manifest.json"}`，`provenance.verify_manifest` 必须 PASS（输出存在、非空、哈希未变、修改时间晚于本次计算开始时刻）。
 **门禁不过，不进入下一件交付物。**
 
 ### Phase 6 目检迭代环（AI 视觉复核）
@@ -96,11 +102,12 @@ AI 不需要临场发挥版式，只需按阶段执行、用工具生成、用�
 | 字高 | 平面标注 ≥ 2.5mm 打印高度 | 设计时控制 |
 
 ## 禁止事项
-- 不得臆造工程数据（荷载、参数、计算结果必须来自图纸/规范/GSSAP 输出）。
+- 不得臆造工程数据（荷载、参数、计算结果必须来自图纸/规范/本次 GSSAP 输出）。
+- **不得复用历史结果**：不得直接使用旧工程的 GSSAP 输出 txt、旧 `out/` 成果、旧 `work/` JSON 或旧生成脚本输出；每次交付必须由本次模型 → 本次 GSSAP 计算 → 本次生成。
 - 不得用白色矩形遮盖图形来“藏”文字（改用外侧文字 + 箭头引注）。
-- 不得跳阶段出图（未计算/未过红线不得生成 02～06）。
+- 不得跳阶段出图（未计算/未过红线不得生成 02～06）；未生成 `run_manifest.json` 或 `fresh_ok=False` 不得进入生成阶段。
 - 不得为通过门禁而调高阈值或排除页面；只允许封面/目录等天然稀疏页在 spec 中显式豁免。
-- 不得把 GSCAD 二进制、许可、赛题原始资料提交到公开仓库。
+- 不得把 GSCAD 二进制（GsData64.dll/MFC）、许可、赛题原始资料提交到公开仓库。
 
 ## 参考
 - 流程细则：`workflow/README.md` 及 `workflow/01～09`

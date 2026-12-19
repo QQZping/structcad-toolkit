@@ -6,6 +6,7 @@
 ```json
 {
   "defaults": {"fill_low": 0.55, "text_low_min": 60, "ignore_low_pages": [1]},
+  "provenance": {"manifest": "run_manifest.json"},
   "files": [
     {"name": "02_计算书.pdf", "path": "out/02_计算书.pdf", "toc_pages": 1, "min_pages": 40},
     {"name": "03_基础计算书.pdf", "path": "out/03_基础计算书.pdf", "toc_pages": 1, "min_pages": 12},
@@ -16,8 +17,15 @@
 }
 ```
 
+> `provenance` 为可选顶层字段：配置后 `gate_many` 会额外调用 `provenance.verify_manifest()`，
+> 要求本次 GSSAP 计算留下的 `run_manifest.json` 通过复核（`fresh_ok=True`、9 个核心输出存在/非空/
+> SHA-256 未变/mtime 晚于计算开始时刻 `since`）；manifest 相对路径按 `--base`（默认 spec 所在目录）解析。
+> 单独复核：`python -m structcad verify run_manifest.json`。模板工程 `templates/project/qa_spec.json` 未配
+> `provenance`（演示不跑 GSCAD），正式项目必须配置。
+
 | 检查 | 通过条件 | 说明 |
 | --- | --- | --- |
+| provenance | PASS | `run_manifest.json` 的 `fresh_ok=True` 且输出仍存在/非空/哈希未变/mtime ≥ `since`（拒绝旧结果或事后替换） |
 | overlap hits | 0 | 文本 span 包围盒相交比例 >12% 记为命中；注意全角括号/西文混排可能误报，需放大目检确认 |
 | offpage | 0 | 文本超出页面边界 |
 | blank | 0 | 正文区无文字且无矢量/图片 |
@@ -58,7 +66,8 @@
 5. 同一处连续 3 次修不好 → 回到版式/数据结构层重排（例如改为横向页、拆表、改图幅）。
 
 ## 4. 最终提交前核对
-- [ ] 全部正式文件 `qa` PASS，报告已保存
+- [ ] `run_manifest.json` 存在且 `fresh_ok=True`、`python -m structcad verify` PASS（本次 GSSAP 新算，非历史输出）
+- [ ] 全部正式文件 `qa` PASS（含 provenance 门禁），报告已保存
 - [ ] 页数/张数符合赛题（如 05=4 张、04=7 张）
 - [ ] 内部说明文档（00_*）不在提交包内
 - [ ] 01 模型 zip 可解压恢复（README.txt 存在）

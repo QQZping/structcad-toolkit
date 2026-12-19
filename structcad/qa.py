@@ -85,16 +85,19 @@ def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), t
 
 
 def gate_many(spec_or_items, base_dir="", spec=None):
-    """run the QA gate over a list of files.
+    """run the QA gate over a list of files (+ optional provenance manifest).
 
-    spec_or_items: dict with optional 'defaults' and 'files' (or a plain list of file dicts).
-    Relative paths are resolved against ``base_dir``.
+    spec_or_items: dict with optional 'defaults', 'files' and 'provenance'
+    (``{"manifest": "run_manifest.json"}``); or a plain list of file dicts.
+    Relative paths are resolved against ``base_dir``.  When a provenance manifest is
+    configured, every output must trace back to a fresh GSSAP run (see structcad.provenance).
     """
     if isinstance(spec_or_items, dict) and "files" in spec_or_items:
         defaults = dict(spec_or_items.get("defaults") or {})
         files = spec_or_items["files"]
+        prov = spec_or_items.get("provenance")
     else:
-        defaults, files = {}, list(spec_or_items)
+        defaults, files, prov = {}, list(spec_or_items), None
     results = []
     for item in files:
         it = dict(defaults)
@@ -107,7 +110,17 @@ def gate_many(spec_or_items, base_dir="", spec=None):
                  min_pages=it.get("min_pages"))
         r["name"] = it.get("name", os.path.basename(path))
         results.append(r)
-    return {"ok": all(r["ok"] for r in results), "results": results}
+    out = {"ok": all(r["ok"] for r in results), "results": results}
+    if prov:
+        from . import provenance
+        mp = prov.get("manifest") if isinstance(prov, dict) else prov
+        if base_dir and not os.path.isabs(mp):
+            mp = os.path.join(base_dir, mp)
+        pv = provenance.verify_manifest(mp)
+        pv["name"] = "provenance"
+        out["provenance"] = pv
+        out["ok"] = out["ok"] and pv["ok"]
+    return out
 
 
 def format_report(rep):
@@ -123,6 +136,14 @@ def format_report(rep):
             if "toc_bad" in sm:
                 lines.append("       toc_entries=%s toc_bad=%s" % (sm.get("toc_entries"), sm.get("toc_bad")))
         for v in r.get("violations", []):
+            lines.append("       VIOLATION %s: %s" % (v.get("check"), json.dumps(v, ensure_ascii=False)[:220]))
+    pv = rep.get("provenance")
+    if pv:
+        lines.append("[%s] provenance  %s" % ("PASS" if pv.get("ok") else "FAIL", pv.get("prj", "")))
+        if pv.get("created_iso"):
+            lines.append("       created=%s since=%s outputs=%s" % (pv.get("created_iso"), pv.get("since_iso"),
+                                                                   pv.get("outputs")))
+        for v in pv.get("violations", []):
             lines.append("       VIOLATION %s: %s" % (v.get("check"), json.dumps(v, ensure_ascii=False)[:220]))
     lines.append("QA GATE: %s" % ("PASS" if rep.get("ok") else "FAIL"))
     return "\n".join(lines)

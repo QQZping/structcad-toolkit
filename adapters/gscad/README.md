@@ -70,16 +70,36 @@ python adapters\gscad\results.py  C:\GSCAD\PRJ\T_Tower\Tower.prj metrics.json
 `model.py` 生成形如 `INIT / WORKNAMES / SET / LAYERS / WALL / BEAM / SLAB / WRITE / DONE` 的命令文件
 （GBK 编码），由 `GsGen.exe` 读取并调用 `GsData64.dll` 写入 GSCAD 工程。
 
-仓库只包含 `gsgen/*.cs` 源码；编译方式（示例）：
+**无需 Visual Studio**：仓库已随附由 `gsgen/*.cs` 编译好的 `gsgen/bin/GsGen.exe`（x64）。
+GSCAD 自带的运行库（`GsData64.dll` 与 MFC 9.0 DLL）不随仓库分发，首次使用运行一次：
 
 ```powershell
-# 需要 .NET Framework 4.x (x64) 与 GSCAD 自带的 GsData64.dll
-csc /platform:x64 /out:gsgen\bin\GsGen.exe /r:GsData64.dll gsgen\*.cs
+python adapters\gscad\prepare_gsgen.py
 ```
 
-（`CssCadInterface.cs` 为 GSCAD 类型库生成的互操作声明，命名空间 `GsRevit`；不同版本类型库可能有差异，
-请按本机 GSCAD 版本重新生成或调整。）编译产物放在 `adapters/gscad/gsgen/bin/GsGen.exe`，
-或设置 `STRUCTCAD_GSGEN` 指向它。
+脚本会从本机 `%GSCAD_HOME%`（默认 `C:\GSCAD`）自动查找并复制 `GsData64.dll`（优先
+`RevitCAD\<版本>\x64\GsData64.dll`）与 `Microsoft.VC90.MFC\mfc90*.dll` 到 `gsgen/bin/`，
+并运行 `GsGen.exe` 打印 usage 校验，输出 `READY` 即可。
+
+如需重新编译（可选）：用 .NET Framework 4.x x64 编译 `gsgen/*.cs`（`CssCadInterface.cs` 为 GSCAD
+类型库生成的互操作声明，命名空间 `GsRevit`），产物放回 `gsgen/bin/GsGen.exe`，或设置 `STRUCTCAD_GSGEN`。
+
+## 新鲜度与溯源（必须）
+
+每次交付前必须**重新运行 GSSAP**，不得复用历史输出：
+
+```python
+import time, compute
+from structcad import provenance
+since = time.time()                      # 计算开始时刻
+res = compute.run_gssap(prj, timeout=300)
+man = provenance.create_manifest(prj, since=since, metrics=res["metrics"])
+assert man["fresh_ok"], "GSSAP outputs are stale/missing — rerun compute"
+```
+
+`run_manifest.json` 记录模型文件哈希、9 个核心输出文件的存在/大小/修改时间/哈希、指标与 QA 报告；
+`provenance.verify_manifest()`（或 `python -m structcad verify run_manifest.json`）会在 QA 门禁中
+再次校验输出未被替换、修改时间晚于本次开始时刻。
 
 ## 许可与合规
 

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,6 +89,16 @@ class TestMcpServer(unittest.TestCase):
             bk.p("用于 MCP 冒烟测试的最小文档。")
             bk.build()
 
+            # fake GSCAD project with fresh outputs for provenance tools
+            from structcad import provenance
+            prj = os.path.join(td, "Tower.prj")
+            with open(prj, "w", encoding="utf-8") as f:
+                f.write("prj")
+            for p in provenance.find_outputs(prj):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("output")
+            manifest = os.path.join(td, "run_manifest.json")
+
             env = dict(os.environ)
             env["PYTHONPATH"] = ROOT + os.pathsep + env.get("PYTHONPATH", "")
             proc = subprocess.Popen([sys.executable, "-m", "structcad", "mcp"], cwd=ROOT, env=env,
@@ -100,21 +111,34 @@ class TestMcpServer(unittest.TestCase):
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                 {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                  "params": {"name": "pdf_audit", "arguments": {"pdf": pdf, "fill_low": 0.0, "text_low_min": 0}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                 "params": {"name": "provenance_manifest",
+                            "arguments": {"prj": prj, "since": str(time.time() - 10), "out": manifest}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                 "params": {"name": "provenance_verify", "arguments": {"manifest": manifest}}},
             ]
             inp = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs).encode("utf-8")
             out, err = proc.communicate(inp, timeout=60)
             lines = [json.loads(l) for l in out.decode("utf-8").splitlines() if l.strip()]
-            self.assertGreaterEqual(len(lines), 3)
+            self.assertGreaterEqual(len(lines), 5)
             by_id = {m.get("id"): m for m in lines}
             self.assertIn("result", by_id[1])
             self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "structcad-toolkit")
             names = [t["name"] for t in by_id[2]["result"]["tools"]]
-            self.assertIn("pdf_audit", names)
-            self.assertIn("gssap_parse", names)
+            for tool in ("pdf_audit", "gssap_parse", "gscad_compute", "provenance_manifest", "provenance_verify"):
+                self.assertIn(tool, names)
             res = by_id[3]["result"]
             self.assertFalse(res.get("isError"))
             payload = json.loads(res["content"][0]["text"])
             self.assertTrue(payload["blank"]["ok"])
+            res4 = by_id[4]["result"]
+            self.assertFalse(res4.get("isError"), res4)
+            p4 = json.loads(res4["content"][0]["text"])
+            self.assertTrue(p4["fresh_ok"], p4)
+            res5 = by_id[5]["result"]
+            self.assertFalse(res5.get("isError"), res5)
+            p5 = json.loads(res5["content"][0]["text"])
+            self.assertTrue(p5["ok"], p5.get("violations"))
 
 
 class TestDrawingAndQaGate(unittest.TestCase):
@@ -145,6 +169,95 @@ class TestDrawingAndQaGate(unittest.TestCase):
             c.save()
             rep = qa.gate(pdf, fill_low=0.20)
             self.assertTrue(rep["ok"], rep["violations"])
+
+
+class TestProvenance(unittest.TestCase):
+    @staticmethod
+    def _write_outputs(prj, ts):
+        from structcad import provenance
+        for p in provenance.find_outputs(prj):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("gssap output")
+            os.utime(p, (ts, ts))
+
+    def test_stale_then_fresh_then_tampered(self):
+        from structcad import provenance
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            with open(prj, "w", encoding="utf-8") as f:
+                f.write("prj")
+            now = time.time()
+            # outputs from an hour ago -> stale, must fail
+            self._write_outputs(prj, now - 3600)
+            man = provenance.create_manifest(prj, since=now - 60)
+            self.assertFalse(man["fresh_ok"])
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any(v["check"] == "fresh_ok" for v in rep["violations"]))
+            # freshly written outputs -> pass
+            self._write_outputs(prj, now + 1)
+            man = provenance.create_manifest(prj, since=now)
+            self.assertTrue(man["fresh_ok"])
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertTrue(rep["ok"], rep["violations"])
+            # output replaced after manifest -> hash mismatch
+            p0 = provenance.find_outputs(prj)[0]
+            with open(p0, "a", encoding="utf-8") as f:
+                f.write("tampered")
+            rep = provenance.verify_manifest(man["manifest_path"])
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any(v["check"] == "changed" for v in rep["violations"]))
+
+    def test_qa_gate_blocks_stale_run(self):
+        from structcad import provenance, qa
+        with tempfile.TemporaryDirectory() as td:
+            prj = os.path.join(td, "Tower.prj")
+            with open(prj, "w", encoding="utf-8") as f:
+                f.write("prj")
+            mpath = os.path.join(td, "run_manifest.json")
+            spec = {"provenance": {"manifest": "run_manifest.json"}, "files": []}
+            now = time.time()
+            self._write_outputs(prj, now - 3600)
+            provenance.create_manifest(prj, since=now - 60, out_path=mpath)
+            rep = qa.gate_many(spec, base_dir=td)
+            self.assertFalse(rep["ok"])
+            self.assertFalse(rep["provenance"]["ok"])
+            self.assertIn("QA GATE: FAIL", qa.format_report(rep))
+            self._write_outputs(prj, now + 1)
+            provenance.create_manifest(prj, since=now, out_path=mpath)
+            rep = qa.gate_many(spec, base_dir=td)
+            self.assertTrue(rep["ok"], qa.format_report(rep))
+            self.assertIn("QA GATE: PASS", qa.format_report(rep))
+
+
+class TestDxfExtract(unittest.TestCase):
+    def test_extract_dxf(self):
+        try:
+            import ezdxf
+        except ImportError:
+            self.skipTest("ezdxf not installed (pip install -e .[cad])")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "dwg_extract", os.path.join(ROOT, "adapters", "autocad", "dwg_extract.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as td:
+            dxf = os.path.join(td, "t.dxf")
+            doc = ezdxf.new("R2010")
+            doc.layers.add("WALL")
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (1000, 0), dxfattribs={"layer": "WALL"})
+            msp.add_text("A", dxfattribs={"layer": "AXIS"}).set_placement((10, 20))
+            msp.add_lwpolyline([(0, 0), (100, 0), (100, 100)], close=True, dxfattribs={"layer": "WALL"})
+            doc.saveas(dxf)
+            out = os.path.join(td, "plan_raw.json")
+            d = mod.extract(dxf, out_json=out)
+            self.assertEqual(len(d["lines"]), 1)
+            self.assertEqual(d["lines"][0]["layer"], "WALL")
+            self.assertEqual(len(d["polylines"]), 1)
+            self.assertTrue(d["polylines"][0]["closed"])
+            self.assertTrue(any(t["text"] == "A" for t in d["texts"]))
+            self.assertTrue(os.path.isfile(out))
 
 
 class TestTemplatePipeline(unittest.TestCase):

@@ -6,7 +6,7 @@
 | 文档 | 内容 | 对应交付物 |
 | --- | --- | --- |
 | [01_modeling.md](01_modeling.md) | 资料解析、建模标准、参数、模型自检 | GSCAD 模型 |
-| [02_compute.md](02_compute.md) | 无头计算、证据判定、结果采集、结构红线、模型备份 zip | 计算输出 / 01 zip |
+| [02_compute.md](02_compute.md) | 无头计算、证据判定、新鲜度/溯源（`run_manifest.json`）、结构红线、模型备份 zip | 计算输出 / 01 zip |
 | [03_calc_book.md](03_calc_book.md) | 02 计算书章节结构、排版规范、图表规则、补白策略 | 02 计算书 |
 | [04_foundation.md](04_foundation.md) | 03 基础计算书正文与 4 张 A2 附图 | 03 基础计算书 |
 | [05_drawings.md](05_drawings.md) | 04 施工图 7 张 A2、平法/图签/标注/避让规则 | 04 施工图 |
@@ -24,7 +24,7 @@ Phase 1 资料解析 → project.json / data/*.json
    ↓
 Phase 2 建模 → GSCAD 工程
    ↓
-Phase 3 计算（GSSAP）→ 结构红线全过？--否--> 回 Phase 2
+Phase 3 计算（GSSAP 重新计算 + run_manifest.json 新鲜度）→ 结构红线全过？--否--> 回 Phase 2
    ↓ 是
 Phase 4 生成：02 → 03 → 04 → 05 → 06 → 01
    ↓ 每件生成后

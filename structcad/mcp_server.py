@@ -107,15 +107,44 @@ TOOLS = [
     {
         "name": "gscad_compute",
         "description": "Optional Windows adapter: run the headless GSCAD pipeline "
-                       "(sscad64 preprocess -> NSSlab64 -> GSSAP) for a .prj project and collect metrics. "
-                       "Requires GSCAD installed and the elevated UI agent running.",
+                       "(sscad64 preprocess -> NSSlab64 -> GSSAP) for a .prj project, collect metrics and "
+                       "write run_manifest.json proving the outputs are fresh. Requires GSCAD installed "
+                       "and the elevated UI agent running.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "prj": {"type": "string", "description": "full path to the GSCAD .prj file"},
                 "timeout": {"type": "integer", "description": "seconds, default 300"},
+                "manifest_out": {"type": "string", "description": "manifest path (default next to .prj)"},
             },
             "required": ["prj"],
+        },
+    },
+    {
+        "name": "provenance_manifest",
+        "description": "Create run_manifest.json for a GSCAD project: hashes model files and core GSSAP "
+                       "outputs, verifies every required output exists, is non-empty and was modified "
+                       "after --since (fresh computation, not reused results).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prj": {"type": "string", "description": "path to the GSCAD .prj file"},
+                "since": {"type": "string", "description": "compute start time (epoch seconds or YYYY-MM-DD[THH:MM:SS])"},
+                "out": {"type": "string", "description": "manifest path (default next to .prj)"},
+                "note": {"type": "string"},
+            },
+            "required": ["prj"],
+        },
+    },
+    {
+        "name": "provenance_verify",
+        "description": "Verify a run_manifest.json: GSSAP outputs still exist, hashes unchanged and "
+                       "modification time >= compute start time. Used by the QA gate to reject stale or "
+                       "copied results.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"manifest": {"type": "string", "description": "path to run_manifest.json"}},
+            "required": ["manifest"],
         },
     },
 ]
@@ -197,6 +226,8 @@ def _tool_uia_agent(args):
 
 
 def _tool_gscad_compute(args):
+    import time as _time
+    from . import provenance as _prov
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     adapter = os.path.join(root, "adapters", "gscad")
     if adapter not in sys.path:
@@ -205,10 +236,29 @@ def _tool_gscad_compute(args):
         import compute  # adapters/gscad/compute.py
     except Exception as e:
         raise RuntimeError("gscad adapter not importable: %s" % e)
+    since = _time.time()
     res = compute.run_gssap(args["prj"], timeout=int(args.get("timeout", 300)))
-    return {"ok": res.get("ok"), "prj": res.get("prj"), "steps": res.get("steps"),
+    man = _prov.create_manifest(args["prj"], since=since, out_path=args.get("manifest_out"),
+                                metrics=res.get("metrics"),
+                                note="gscad_compute ok=%s elapsed=%s" % (res.get("ok"), res.get("elapsed")))
+    return {"ok": res.get("ok") and man["fresh_ok"], "prj": res.get("prj"), "steps": res.get("steps"),
             "elapsed": res.get("elapsed"), "files": res.get("files"),
-            "metrics": res.get("metrics"), "errors": res.get("errors")}
+            "metrics": res.get("metrics"), "errors": res.get("errors"),
+            "fresh_ok": man["fresh_ok"], "manifest": man["manifest_path"]}
+
+
+def _tool_provenance_manifest(args):
+    from . import provenance as _prov
+    man = _prov.create_manifest(args["prj"], since=args.get("since"), out_path=args.get("out"),
+                                note=args.get("note", ""))
+    return {k: v for k, v in man.items() if k != "outputs"} | {
+        "outputs": [{"name": o["name"], "exists": o.get("exists"), "size": o.get("size"),
+                     "mtime_iso": o.get("mtime_iso"), "fresh": o.get("fresh")} for o in man["outputs"]]}
+
+
+def _tool_provenance_verify(args):
+    from . import provenance as _prov
+    return _prov.verify_manifest(args["manifest"])
 
 
 HANDLERS = {
@@ -218,6 +268,8 @@ HANDLERS = {
     "docx_review": _tool_docx_review,
     "uia_agent": _tool_uia_agent,
     "gscad_compute": _tool_gscad_compute,
+    "provenance_manifest": _tool_provenance_manifest,
+    "provenance_verify": _tool_provenance_verify,
 }
 
 
