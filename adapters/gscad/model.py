@@ -21,6 +21,36 @@ def _f(v):
     return "%.6g" % v
 
 
+# GsGen / GSSAP crash or reject the model outright for these inputs; fail fast in Python.
+MAX_SLAB_VERTS = 12
+MIN_SLAB_SPAN = 2.0  # metres; spans <= 2.0 m make GSSAP stop with nFreeDOF=0
+
+
+def rc_note(rc):
+    """human-readable note for a Windows process return code / NTSTATUS ('' when rc == 0)."""
+    try:
+        rc = int(rc) & 0xFFFFFFFF
+    except (TypeError, ValueError):
+        return ""
+    if rc == 0:
+        return ""
+    notes = {
+        0xC0000005: "ACCESS_VIOLATION 内存访问违例（常见于路径/模型数据异常或 GSCAD 版本不匹配）",
+        0xC00000FD: "STACK_OVERFLOW 栈溢出（模型规模或递归异常）",
+        0xC0000374: "HEAP CORRUPTION 堆损坏（常见于 GsGen/GSCAD 动态库版本冲突或并发调用）",
+        0xC0000409: "STACK_BUFFER_OVERRUN / GSP 快速失败（常见于 GSSAP 内部校验失败，如板跨过小、网格异常）",
+        0xC0000135: "DLL_NOT_FOUND 缺少依赖 DLL",
+        0xC0000142: "DLL_INIT_FAILED 动态库初始化失败",
+        0x80000003: "BREAKPOINT 断点/断言失败",
+    }
+    desc = notes.get(rc)
+    if not desc:
+        desc = "未知返回码"
+        if rc & 0x80000000:
+            desc += "（异常/崩溃退出）"
+    return "rc=0x%08X %s" % (rc, desc)
+
+
 class Model:
     def __init__(self, prj_noext):
         """prj_noext: full path WITHOUT .prj, e.g. C:\\GSCAD\\PRJ\\T_GEN1\\Gen1"""
@@ -108,6 +138,16 @@ class Model:
     def slab(self, pts, T=0.12, loads=None):
         """pts: [(x,y,z)...] polygon corners in floor-relative z; loads: {case: q} e.g. {1:1.5, 2:2.0}"""
         n = len(pts)
+        if n < 3:
+            raise ValueError("slab needs at least 3 vertices, got %d" % n)
+        if n > MAX_SLAB_VERTS:
+            raise ValueError("slab polygon has %d vertices; GSSAP supports at most %d" % (n, MAX_SLAB_VERTS))
+        xs = [float(p[0]) for p in pts]
+        ys = [float(p[1]) for p in pts]
+        sx, sy = max(xs) - min(xs), max(ys) - min(ys)
+        if min(sx, sy) <= MIN_SLAB_SPAN:
+            raise ValueError("slab span %.2f x %.2f m is <= %.1f m; GSSAP stops with nFreeDOF=0 "
+                             "(slab too small)" % (sx, sy, MIN_SLAB_SPAN))
         toks = ["SLAB", n, _f(T)]
         if loads:
             toks.append("loads=" + ";".join("%d:%s" % (int(k), _f(v)) for k, v in loads.items()))

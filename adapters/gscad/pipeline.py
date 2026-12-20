@@ -16,6 +16,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -152,6 +153,20 @@ def _cleanup_new(baseline):
     return killed, residual
 
 
+def _clean_recovery(project_dir):
+    """remove GSCAD recovery backup folders (Back/) left in a project directory; returns removed paths."""
+    removed = []
+    for name in ("Back", "back"):
+        p = os.path.join(project_dir, name)
+        if os.path.isdir(p):
+            try:
+                shutil.rmtree(p)
+                removed.append(p)
+            except Exception:
+                pass
+    return removed
+
+
 # ---------------------------------------------------------------------------
 # managed hidden run (spawn runner through elevated agent, poll status file)
 # ---------------------------------------------------------------------------
@@ -282,6 +297,7 @@ def run_pipeline(prj_path, *, timeout=180, verbose=False, result_dir=None,
         pre_killed, baseline = _cleanup_stale()
         report["cleanup"]["preflight_killed"] = pre_killed
         report["cleanup"]["baseline_pids"] = sorted(baseline)
+        report["cleanup"]["recovery_removed"] = _clean_recovery(pdir)
         if verbose and pre_killed:
             print("  preflight killed:", pre_killed)
 

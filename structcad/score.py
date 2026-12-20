@@ -267,11 +267,24 @@ def _score_drawings(pdfs, spec):
 def _find_manifest(directory, spec, manifest):
     if manifest:
         return manifest if os.path.isabs(manifest) else os.path.join(directory, manifest)
-    if spec.get("manifest"):
-        q = spec["manifest"]
-        return q if os.path.isabs(q) else os.path.join(directory, q)
-    for c in (os.path.join(directory, "run_manifest.json"), os.path.join(directory, "out", "run_manifest.json"),
-              os.path.join(directory, "data", "run_manifest.json")):
+    spec = spec or {}
+    for key in ("manifest", "provenance"):
+        q = spec.get(key)
+        if isinstance(q, dict):
+            q = q.get("manifest")
+        if q:
+            return q if os.path.isabs(q) else os.path.join(directory, q)
+    d = os.path.normpath(directory)
+    parent = os.path.dirname(d)
+    cands = [
+        os.path.join(d, "run_manifest.json"),
+        os.path.join(d, "out", "run_manifest.json"),
+        os.path.join(d, "data", "run_manifest.json"),
+        os.path.join(parent, "run_manifest.json"),
+        os.path.join(parent, "out", "run_manifest.json"),
+        os.path.join(parent, "data", "run_manifest.json"),
+    ]
+    for c in cands:
         if os.path.isfile(c):
             return c
     return None

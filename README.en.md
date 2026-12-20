@@ -5,18 +5,65 @@
   <img src="https://img.shields.io/badge/version-1.5.1-0ea5e9?style=for-the-badge" alt="version">
   <img src="https://img.shields.io/badge/Python-3.9%2B-3776ab?style=for-the-badge&logo=python&logoColor=white" alt="python">
   <img src="https://img.shields.io/badge/License-MIT-16a34a?style=for-the-badge" alt="license">
-  <img src="https://img.shields.io/badge/MCP-9%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
+  <img src="https://img.shields.io/badge/MCP-10%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
+  <img src="https://img.shields.io/badge/Supervisor-7%20checks-0f766e?style=for-the-badge" alt="supervisor">
   <img src="https://img.shields.io/badge/Score-0--100-f59e0b?style=for-the-badge" alt="score">
   <img src="https://img.shields.io/github/actions/workflow/status/QQZping/structcad-toolkit/tests.yml?style=for-the-badge&label=CI" alt="CI">
   <br><br>
-  <a href="#core-capabilities">Core Capabilities</a> · <a href="#quick-start">Quick Start</a> · <a href="#quality-reproduction-system">Quality System</a> · <a href="#objective-scoring">Objective Scoring</a> · <a href="#standard-ai-workflow">Workflow</a> · <a href="#mcp-server">MCP</a> · <a href="#adapters">Adapters</a> · <a href="#repository-structure">Structure</a>
+  <a href="#preview">Preview</a> · <a href="#core-capabilities">Core Capabilities</a> · <a href="#quick-start">Quick Start</a> · <a href="#quality-reproduction-system">Quality System</a> · <a href="#objective-scoring">Objective Scoring</a> · <a href="#standard-ai-workflow">Workflow</a> · <a href="#mcp-server">MCP</a> · <a href="#adapters">Adapters</a> · <a href="#repository-structure">Structure</a>
+  <br>
+  <sub><a href="SKILL.md">SKILL.md</a> · <a href="workflow/README.md">workflow/</a> · <a href="examples/make_demo.py">Examples</a> · <a href="LICENSE">MIT License</a> · <a href="README.md">简体中文</a></sub>
 </div>
 
 <br>
 
+> **In one line: turn GSCAD / GSSAP structural output into auditable, scoreable, reproducible deliverables.**
+
 **structcad-toolkit** targets the output of structural analysis software such as Glodon GSCAD / GSSAP. It provides an integrated toolchain covering GSSAP text parsing, standard table typesetting, construction and prefabrication drawing generation, PDF layout and drawing quality auditing, computation provenance verification, objective scoring, and an MCP tool server. It also codifies the fixed workflow, layout standards and common pitfalls of structural design deliverables into an executable AI workflow (SKILL + workflow + templates).
 
 > This repository contains tool code and generic templates only. It does **not** include any binaries, dynamic-link libraries or license files of commercial software (GSCAD / GSSAP / Revit / AutoCAD). The base environment required to use this toolkit is: GSCAD, Autodesk Revit, AutoCAD and Python.
+
+<details>
+<summary><b>📖 Table of Contents</b></summary>
+
+- [Preview](#preview)
+- [Core Capabilities](#core-capabilities)
+- [Quick Start](#quick-start)
+  - [Requirements and Installation](#requirements-and-installation) · [Command Line](#command-line) · [Example](#example)
+- [Quality Reproduction System](#quality-reproduction-system)
+- [Objective Scoring](#objective-scoring)
+- [Standard AI Workflow](#standard-ai-workflow)
+- [Computation Provenance](#computation-provenance)
+- [MCP Server](#mcp-server)
+- [Repository Structure](#repository-structure)
+- [Adapters](#adapters) · [Environment Variables](#environment-variables) · [Testing](#testing)
+- [Design Notes and Known Limitations](#design-notes-and-known-limitations)
+- [License and Compliance](#license-and-compliance)
+
+</details>
+
+---
+
+## Preview
+
+<table>
+<tr>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-calc.png" alt="02 calculation book preview" width="100%"><br>
+  <sub><b>02 Calculation book</b><br>Full-width standard tables, auto-formatted GSSAP reports, true TOC page numbers</sub>
+</td>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-sheet.png" alt="04 construction drawing preview" width="100%"><br>
+  <sub><b>04 Construction drawing (A2)</b><br>Standard frame &amp; title block, three-level axis dimensions, wall/column plan</sub>
+</td>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-deepening.png" alt="05 prefabrication drawing preview" width="100%"><br>
+  <sub><b>05 Prefabrication drawing (A2)</b><br>Precast component layout, component tags, schedules and joint details</sub>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>All pages above are generated directly by <code>python templates/project/run_all.py</code> from the sample residential tower data — zero manual typesetting.</sub></p>
 
 ---
 
@@ -25,29 +72,43 @@
 <table>
 <tr>
 <td width="33%" valign="top">
-<b>Standard Tables</b><br><br>
+<b>📊 Standard Tables</b><br><br>
 <sub><code>Book.table</code> / <code>Book.kv_table</code> / <code>Book.gssap</code> stretch every table to the 476.2pt body width: merged multi-level headers, total rows, gray headers, repeated headers across pages, auto font scaling and <code>² ³</code> glyph fallback.</sub>
 </td>
 <td width="33%" valign="top">
-<b>Accurate Drawings</b><br><br>
+<b>📐 Accurate Drawings</b><br><br>
 <sub><code>frame_sheet</code> standard frame and title block, <code>axis_grid</code> three-level dimensions, junction-aware walls, beams and slabs, <code>LabelPlacer</code> collision-aware arrow callouts, legends, north arrows and scale bars.</sub>
 </td>
 <td width="33%" valign="top">
-<b>Layout &amp; Sheet Gates</b><br><br>
-<sub><code>audit</code> / <code>qa</code> check text overlap, out-of-bounds objects, blank pages, low-text pages, fill ratio, kinsoku and TOC page numbers, plus drawing border overflow, minimum font size and title-block fields.</sub>
+<b>🚦 Layout &amp; Sheet Gates</b><br><br>
+<sub><code>audit</code> / <code>qa</code> check text overlap, out-of-bounds objects, blank pages, low-text pages, fill ratio, kinsoku and TOC page numbers, plus text over lines/dark fills, drawing border overflow, minimum font size and title-block fields.</sub>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<b>Computation Provenance</b><br><br>
+<b>🔎 Deliverable Supervisor</b><br><br>
+<sub><code>supervise</code> performs a read-only inspection of a deliverables directory: files, layout, text/graphics collision, placeholder/failure tokens, data consistency &amp; number trace, provenance and score — 7 PASS / WARN / FAIL facts checks.</sub>
+</td>
+<td width="33%" valign="top">
+<b>🔐 Computation Provenance</b><br><br>
 <sub><code>provenance</code> creates and verifies <code>run_manifest.json</code> (schema <code>/2</code>), proving the model and 9 core GSSAP outputs were rebuilt/recomputed in this run and rejecting an old model with a new compute.</sub>
 </td>
 <td width="33%" valign="top">
-<b>Objective Score 0–100</b><br><br>
+<b>🎯 Objective Score 0–100</b><br><br>
 <sub><code>score</code> rates a deliverables directory with deterministic rules: completeness 20, layout 25, drawings 15, provenance 15, content 15, structure 10, with grades A/B/C/D for screening outputs.</sub>
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
-<b>Standard AI Workflow</b><br><br>
+<b>🧩 GSSAP Text Parser</b><br><br>
+<sub>Converts fixed-width GBK reports into structured JSON or ReportLab tables: key-value blocks, merged multi-level headers, stacked two-row records, <code>合计</code> total rows, modal blocks and NaN cleanup.</sub>
+</td>
+<td width="33%" valign="top">
+<b>🔌 MCP Server</b><br><br>
+<sub>Implements the Model Context Protocol over stdio (JSON-RPC 2.0) with 10 tools and no third-party MCP SDK; auditing, scoring and supervision are callable directly from AI clients.</sub>
+</td>
+<td width="33%" valign="top">
+<b>🤖 Standard AI Workflow</b><br><br>
 <sub><code>SKILL.md</code> and <code>workflow/01–11</code> codify Phase 0–7; <code>templates/project/</code> ships five runnable generic templates for deliverables 02–06 with one-command gates.</sub>
 </td>
 </tr>
@@ -55,9 +116,8 @@
 
 **More capabilities**
 
-- **GSSAP text parser** — converts fixed-width GBK reports into structured JSON or ReportLab tables, supporting key-value blocks, merged multi-level headers, stacked two-row records, `合计` total rows and modal blocks.
 - **CJK document builder** — `report.Book` provides covers, a two-pass detailed table of contents (continuous dot leaders with real page numbers), running headers and footers, kinsoku punctuation handling and landscape figure pages.
-- **MCP server** — implements the Model Context Protocol over stdio with 9 tools and no third-party MCP SDK dependency.
+- **Traceable data checks** — `data_audit` verifies quoted metric values against GSSAP metrics, detects the same metric quoted with conflicting values, and checks that numbers with units can be found in source data to prevent fabricated data.
 - **Optional adapters** — an elevated Windows UI automation agent, a headless GSCAD compute pipeline (with a shipped `GsGen.exe` that bootstraps its runtime from the local GSCAD installation), and a headless AutoCAD DWG extractor.
 
 ## Quick Start
@@ -158,6 +218,22 @@ The goal of this toolkit is to ensure that **new content in a new project** auto
 | `gen_deepening.py` | 05 Prefabrication drawings (A2) | Precast component layout, joint callouts, component schedule, joint detail table |
 | `gen_questions.py` | 06 Question answers | Analysis process + standard tables + conclusion for each question |
 
+### Deliverable Supervision (read-only)
+
+`structcad.supervise` (MCP tool `deliverable_supervise`) inspects a whole deliverables directory and reports 7 facts checks: `files` / `layout` / `collision` / `integrity` / `data` / `provenance` / `score`. Each check is `pass` / `warn` / `fail` / `skip`; `ok` is `True` when no check fails.
+
+```python
+from structcad import supervise
+
+rep = supervise.supervise("out/")          # discovers 01–06 deliverables under out/
+print(supervise.format_report(rep))        # [PASS]/[FAIL] summary per check
+```
+
+- **collision** — text-text overlap, text over stroked lines, dark fills or images (`audit.audit_collision`).
+- **integrity** — `TODO` / `待补充` / `占位` / `???` / `nan` / `#REF!` style unfinished or failure tokens; checks key metrics appear in the calculation book.
+- **data** — quoted metrics equal GSSAP metrics, no conflicting values for the same metric, and numbers with units trace back to `data/*.json` / GSSAP outputs.
+- Strict thresholds are the default (fill 0.55, only cover/TOC exempt, zero collision tolerance); pass `strict=False` to use thresholds from `spec` / `qa_spec.json`.
+
 ## Objective Scoring
 
 `python -m structcad score <dir>` converts a deliverables directory (`01_*.zip` and `02..06_*.pdf`, optionally with `run_manifest.json`) into a 0–100 score for screening outputs across models or runs. Scoring relies only on measurable facts, uses no LLM or subjective judgement, and is deterministic: the same files always produce the same score.
@@ -254,7 +330,7 @@ When the top-level field `"provenance": {"manifest": "run_manifest.json"}` is co
 
 ## MCP Server
 
-`python -m structcad mcp` implements MCP over stdio (JSON-RPC 2.0, newline-delimited) without any additional SDK. Client configuration example:
+`python -m structcad mcp` implements MCP over stdio (JSON-RPC 2.0, newline-delimited) without any additional SDK, exposing **10 tools**. Client configuration example:
 
 ```json
 {
@@ -279,6 +355,7 @@ When the top-level field `"provenance": {"manifest": "run_manifest.json"}` is co
 | `provenance_manifest` | Create `run_manifest.json` and check whether outputs and model were produced in this run | `prj`, `since?`, `out?`, `note?` |
 | `provenance_verify` | Verify `run_manifest.json` | `manifest` |
 | `deliverable_score` | Objective 0–100 scoring of a deliverables directory; returns a JSON report | `dir`, `spec?`, `manifest?`, `min_score?` |
+| `deliverable_supervise` | Read-only supervision: files, layout, collision, integrity, data consistency/trace, provenance and score (7 checks) | `dir`, `spec?`, `base_dir?`, `manifest?`, `metrics?`, `sources?`, `strict?`, `min_score?` |
 
 ## Repository Structure
 
@@ -292,20 +369,22 @@ structcad-toolkit/
 │  ├─ gssap.py                #   GSSAP text parser and ReportLab table flows
 │  ├─ report.py               #   ReportLab CJK document builder (Book / TOC dot leaders / kinsoku patch)
 │  ├─ drawing.py              #   2D structural drawing toolkit (frame / axes / walls / LabelPlacer / tables / legend)
-│  ├─ audit.py                #   PDF layout and drawing-sheet QA
-│  ├─ qa.py                   #   Standard QA gate (layout + sheet + provenance)
+│  ├─ audit.py                #   PDF layout and drawing-sheet QA (incl. text/graphics collision)
+│  ├─ qa.py                   #   Standard QA gate (layout + sheet + collision + provenance)
+│  ├─ supervise.py            #   Read-only deliverable supervisor (7 checks, PASS/WARN/FAIL)
+│  ├─ data_audit.py           #   Metric consistency, conflicts and number source tracing
 │  ├─ provenance.py           #   Computation provenance and freshness checks
 │  ├─ score.py                #   Objective scoring (six categories, 0–100)
 │  ├─ render.py               #   PDF page rendering and text preview
 │  ├─ docx_review.py          #   Word review comment extraction
-│  ├─ mcp_server.py           #   MCP stdio server (9 tools)
+│  ├─ mcp_server.py           #   MCP stdio server (10 tools)
 │  ├─ _fitz.py                #   PyMuPDF import wrapper
 │  └─ __main__.py             #   Command-line entry point
 ├─ adapters/
 │  ├─ uia_agent/              # Elevated Windows UI automation agent (HTTP 127.0.0.1:8765)
 │  ├─ gscad/                  # Headless GSCAD pipeline, GsGen client and runtime bootstrap script
 │  └─ autocad/                # Headless AutoCAD accoreconsole DWG→DXF→JSON extractor
-├─ docs/assets/               # Static assets such as README banners
+├─ docs/assets/               # README banners and page preview images
 ├─ examples/                  # Sample GSSAP text and demo script
 ├─ tests/                     # Smoke tests (unittest)
 ├─ .github/workflows/tests.yml
@@ -373,7 +452,7 @@ python examples/make_demo.py
 python templates/project/run_all.py
 ```
 
-CI ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) runs the full test suite on `windows-latest` and `ubuntu-latest` with Python 3.10 and 3.12, installing via `pip install -e ".[cad]"`. Tests cover text parsing, document building and layout auditing, drawing-sheet quality gates, MCP handshake and tool calls, output and model provenance, objective scoring (empty directory = 0, full provenance points, template score and CLI exit codes), DXF extraction, and full template pipeline generation.
+CI ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) runs the full test suite on `windows-latest` and `ubuntu-latest` with Python 3.10 and 3.12, installing via `pip install -e .` (DXF tests auto-skip when the optional `ezdxf` extra is not installed). Tests cover text parsing, document building and layout auditing, text/graphics collision, drawing-sheet quality gates, deliverable supervision and data consistency, MCP handshake and tool calls, output and model provenance, objective scoring (empty directory = 0, full provenance points, template score and CLI exit codes), DXF extraction, and full template pipeline generation.
 
 ## Design Notes and Known Limitations
 

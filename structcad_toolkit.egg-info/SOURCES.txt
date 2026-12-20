@@ -5,6 +5,7 @@ structcad/__init__.py
 structcad/__main__.py
 structcad/_fitz.py
 structcad/audit.py
+structcad/data_audit.py
 structcad/docx_review.py
 structcad/drawing.py
 structcad/gssap.py
@@ -14,10 +15,13 @@ structcad/qa.py
 structcad/render.py
 structcad/report.py
 structcad/score.py
+structcad/supervise.py
 structcad_toolkit.egg-info/PKG-INFO
 structcad_toolkit.egg-info/SOURCES.txt
 structcad_toolkit.egg-info/dependency_links.txt
 structcad_toolkit.egg-info/entry_points.txt
 structcad_toolkit.egg-info/requires.txt
 structcad_toolkit.egg-info/top_level.txt
+tests/test_robustness.py
 tests/test_smoke.py
+tests/test_supervise.py

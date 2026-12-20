@@ -106,7 +106,16 @@ def extract_dxf(dxf_path, max_entities=200000):
                                        "r": round(e.dxf.radius, 1)})
             elif t == "INSERT":
                 ins = e.dxf.insert
-                out["inserts"].append({"layer": layer, "name": e.dxf.name, "x": round(ins.x, 1), "y": round(ins.y, 1)})
+                attribs = {}
+                try:
+                    for a in e.attribs:
+                        tag = getattr(a.dxf, "tag", None)
+                        if tag:
+                            attribs[tag] = getattr(a.dxf, "text", "")
+                except Exception:
+                    pass
+                out["inserts"].append({"layer": layer, "name": e.dxf.name, "x": round(ins.x, 1), "y": round(ins.y, 1),
+                                       "attribs": attribs})
         except Exception:
             continue
     return out

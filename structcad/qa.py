@@ -36,12 +36,13 @@ DEFAULT_SPEC = {
 
 
 def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60,
-         min_pages=None, sheet=None):
+         min_pages=None, sheet=None, collision=False):
     """run the QA gate on one PDF; returns a structured report.
 
     ``sheet`` enables drawing-sheet checks (dict or True): inner-border containment, minimum
     font size (``min_font``, default 4.5pt), title-block field presence (``require``) and
-    optional ``pages`` subset (1-based).
+    optional ``pages`` subset (1-based).  ``collision`` adds text-vs-graphics collision checks
+    (text over stroked lines / dark fills / images and tight text-text overlaps).
     """
     spec = spec or DEFAULT_SPEC
     violations = []
@@ -86,6 +87,15 @@ def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), t
     if toc_pages:
         summary["toc_entries"] = res.get("toc", {}).get("entries", 0)
         summary["toc_bad"] = res.get("toc", {}).get("bad", 0)
+    if collision:
+        cr = audit.audit_collision(pdf)
+        res["collision"] = cr
+        res["ok"] = res.get("ok", True) and cr["ok"]
+        summary["collision"] = len(cr["hits"])
+        summary["collision_counts"] = cr["counts"]
+        if cr["hits"]:
+            violations.append({"check": "collision", "count": len(cr["hits"]), "counts": cr["counts"],
+                               "items": cr["hits"][:10]})
     if sheet:
         so = sheet if isinstance(sheet, dict) else {}
         pages = so.get("pages")

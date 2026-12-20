@@ -301,6 +301,181 @@ def audit_sheet(pdf, min_font=4.5, pages=None, require=DEFAULT_TITLE_FIELDS, che
     return out
 
 
+def _seg_intersects_rect(p1, p2, rect):
+    """True when segment p1-p2 touches the axis-aligned rect (x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = rect
+    if x1 <= x0 or y1 <= y0:
+        return False
+
+    def inside(p):
+        return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
+
+    if inside(p1) or inside(p2):
+        return True
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def on_seg(a, b, c):
+        return (min(a[0], b[0]) <= c[0] <= max(a[0], b[0])
+                and min(a[1], b[1]) <= c[1] <= max(a[1], b[1]))
+
+    def seg_hit(a, b, c, d):
+        d1, d2 = cross(c, d, a), cross(c, d, b)
+        d3, d4 = cross(a, b, c), cross(a, b, d)
+        if ((d1 > 0 > d2) or (d1 < 0 < d2)) and ((d3 > 0 > d4) or (d3 < 0 < d4)):
+            return True
+        if abs(d1) < 1e-9 and on_seg(c, d, a):
+            return True
+        if abs(d2) < 1e-9 and on_seg(c, d, b):
+            return True
+        if abs(d3) < 1e-9 and on_seg(a, b, c):
+            return True
+        if abs(d4) < 1e-9 and on_seg(a, b, d):
+            return True
+        return False
+
+    edges = [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)),
+             ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
+    return any(seg_hit(p1, p2, e[0], e[1]) for e in edges)
+
+
+def _drawing_segments(d):
+    """flatten a PyMuPDF drawing's path items into line segments ((x0,y0),(x1,y1))."""
+    segs = []
+    for it in d.get("items") or []:
+        op = it[0]
+        try:
+            if op == "l":
+                segs.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
+            elif op == "re":
+                r = it[1]
+                pts = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)]
+                segs += [(pts[i], pts[(i + 1) % 4]) for i in range(4)]
+            elif op == "qu":
+                q = it[1]
+                pts = [(q.ul.x, q.ul.y), (q.ur.x, q.ur.y), (q.lr.x, q.lr.y), (q.ll.x, q.ll.y)]
+                segs += [(pts[i], pts[(i + 1) % 4]) for i in range(4)]
+            elif op == "c":
+                segs.append(((it[1].x, it[1].y), (it[4].x, it[4].y)))
+        except Exception:
+            continue
+    return segs
+
+
+def _rgb_luminance(rgb):
+    if not rgb:
+        return 1.0
+    if isinstance(rgb, (int, float)):
+        rgb = (rgb,)
+    if len(rgb) == 1:
+        r = g = b = float(rgb[0])
+    elif len(rgb) == 3:
+        r, g, b = (float(v) for v in rgb)
+    else:
+        return 1.0
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def audit_collision(pdf, pages=None, dark_fill=0.5, text_overlap_ratio=0.18):
+    """detect text colliding with vector graphics / fills / images and tight text-text overlaps.
+
+    kinds: ``text-text`` (overlapping spans), ``text-stroke`` (text crossed by a stroked
+    line / rectangle edge), ``text-fill`` (text sitting on a dark filled shape) and
+    ``text-image`` (text over a raster image).
+    """
+    doc = _doc(pdf)
+    hits = []
+    counts = {"text-text": 0, "text-stroke": 0, "text-fill": 0, "text-image": 0}
+
+    def add(pno, kind, text, rc):
+        counts[kind] = counts.get(kind, 0) + 1
+        hits.append({"page": pno, "kind": kind, "text": text[:30],
+                     "x": round((rc[0] + rc[2]) / 2.0, 1), "y": round((rc[1] + rc[3]) / 2.0, 1)})
+
+    for i, pg in enumerate(doc):
+        pno = i + 1
+        if pages and pno not in pages:
+            continue
+        # ---- text spans ----
+        spans = []
+        for b in pg.get_text("dict")["blocks"]:
+            if b.get("type") != 0:
+                continue
+            for l in b["lines"]:
+                for s in l["spans"]:
+                    t = s["text"].strip()
+                    if t:
+                        rc = fitz.Rect(s["bbox"])
+                        if rc.width > 0.5 and rc.height > 0.5:
+                            spans.append({"rect": rc, "text": t, "size": float(s.get("size", 0) or 0)})
+        # ---- vector drawings ----
+        try:
+            draws = pg.get_drawings()
+        except Exception:
+            draws = []
+        strokes, fills = [], []
+        for d in draws:
+            dtype = d.get("type") or ""
+            rc = d.get("rect")
+            fill = d.get("fill")
+            if "s" in dtype and rc is not None:
+                strokes.append((fitz.Rect(rc), _drawing_segments(d)))
+            if "f" in dtype and fill is not None and rc is not None:
+                lum = _rgb_luminance(fill)
+                if lum < dark_fill:
+                    fills.append((fitz.Rect(rc), lum))
+        # ---- placed images ----
+        images = []
+        try:
+            for info in pg.get_image_info():
+                bb = info.get("bbox")
+                if bb:
+                    images.append(fitz.Rect(bb))
+        except Exception:
+            images = []
+
+        # text vs text
+        for a in range(len(spans)):
+            ra = spans[a]["rect"]
+            ra = fitz.Rect(ra.x0, ra.y0, ra.x1, ra.y1)
+            for b in range(a + 1, len(spans)):
+                rb = spans[b]["rect"]
+                inter = ra & rb
+                if inter.is_empty or inter.width < 0.8 or inter.height < 0.8:
+                    continue
+                mn = min(ra.width * ra.height, rb.width * rb.height)
+                if mn > 0 and (inter.width * inter.height) / mn >= text_overlap_ratio:
+                    add(pno, "text-text", spans[a]["text"] + " / " + spans[b]["text"], tuple(inter))
+
+        # text vs strokes / dark fills / images
+        for sp in spans:
+            rc = sp["rect"]
+            # inner rect: ignore strokes grazing the outer bbox padding
+            mx = min(1.5, rc.width * 0.2)
+            my = min(2.0, rc.height * 0.22)
+            inner = (rc.x0 + mx, rc.y0 + my, rc.x1 - mx, rc.y1 - my)
+            if inner[2] > inner[0] and inner[3] > inner[1]:
+                for drc, segs in strokes:
+                    if not (drc.x0 <= inner[2] and drc.x1 >= inner[0]
+                            and drc.y0 <= inner[3] and drc.y1 >= inner[1]):
+                        continue
+                    if any(_seg_intersects_rect(p1, p2, inner) for p1, p2 in segs):
+                        add(pno, "text-stroke", sp["text"], tuple(rc))
+                        break
+            cx, cy = (rc.x0 + rc.x1) / 2.0, (rc.y0 + rc.y1) / 2.0
+            for frc, _lum in fills:
+                if frc.x0 <= cx <= frc.x1 and frc.y0 <= cy <= frc.y1:
+                    add(pno, "text-fill", sp["text"], tuple(rc))
+                    break
+            for irc in images:
+                if irc.x0 <= cx <= irc.x1 and irc.y0 <= cy <= irc.y1:
+                    add(pno, "text-image", sp["text"], tuple(rc))
+                    break
+    doc.close()
+    return {"check": "collision", "hits": hits, "counts": counts, "ok": not hits}
+
+
 def audit_all(pdf, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60):
     """run the full audit suite; toc check only when toc_pages is given."""
     out = {

@@ -10,6 +10,7 @@ Exposes the structcad toolkit as MCP tools:
   gscad_compute  optional: run the headless GSCAD/GSSAP pipeline (adapters/gscad)
   provenance_manifest / provenance_verify  run manifest creation and verification
   deliverable_score  objective deterministic 0-100 scoring of generated deliverables
+  deliverable_supervise  read-only supervisor: files / layout / collision / integrity / data / provenance / score
 
 No third-party MCP SDK is required; speak the protocol directly so the server can
 run anywhere Python + the core dependencies are installed.
@@ -172,6 +173,27 @@ TOOLS = [
             "required": ["dir"],
         },
     },
+    {
+        "name": "deliverable_supervise",
+        "description": "Read-only supervision ('监理') of a deliverables directory (01_*.zip + 02..06_*.pdf): "
+                       "file spec, layout QA, text/graphics collision, placeholder/failure-token integrity, "
+                       "data consistency & number trace against GSSAP metrics, provenance manifest and "
+                       "objective score. Reports facts only. Returns a JSON report (ok + per-check status).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dir": {"type": "string", "description": "directory with deliverables (or its out/ subdir)"},
+                "spec": {"type": "object", "description": "optional qa spec (same shape as qa_spec.json)"},
+                "base_dir": {"type": "string", "description": "base for relative paths in spec"},
+                "manifest": {"type": "string", "description": "optional run_manifest.json path"},
+                "metrics": {"type": "object", "description": "optional GSSAP metrics for number trace"},
+                "sources": {"type": "string", "description": "comma separated source files/dirs for number trace"},
+                "strict": {"type": "boolean", "description": "strict layout thresholds (default true)"},
+                "min_score": {"type": "number", "description": "score pass threshold, default 60"},
+            },
+            "required": ["dir"],
+        },
+    },
 ]
 
 
@@ -295,6 +317,14 @@ def _tool_deliverable_score(args):
                             min_pass=float(args.get("min_score", 60)))
 
 
+def _tool_deliverable_supervise(args):
+    from . import supervise as _sup
+    return _sup.supervise(args["dir"], spec=args.get("spec"), base_dir=args.get("base_dir"),
+                          manifest=args.get("manifest"), metrics=args.get("metrics"),
+                          min_score=float(args.get("min_score", 60)), sources=args.get("sources"),
+                          strict=bool(args.get("strict", True)))
+
+
 HANDLERS = {
     "pdf_audit": _tool_pdf_audit,
     "pdf_render": _tool_pdf_render,
@@ -305,6 +335,7 @@ HANDLERS = {
     "provenance_manifest": _tool_provenance_manifest,
     "provenance_verify": _tool_provenance_verify,
     "deliverable_score": _tool_deliverable_score,
+    "deliverable_supervise": _tool_deliverable_supervise,
 }
 
 

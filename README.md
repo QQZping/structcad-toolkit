@@ -5,18 +5,65 @@
   <img src="https://img.shields.io/badge/version-1.5.1-0ea5e9?style=for-the-badge" alt="version">
   <img src="https://img.shields.io/badge/Python-3.9%2B-3776ab?style=for-the-badge&logo=python&logoColor=white" alt="python">
   <img src="https://img.shields.io/badge/License-MIT-16a34a?style=for-the-badge" alt="license">
-  <img src="https://img.shields.io/badge/MCP-9%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
+  <img src="https://img.shields.io/badge/MCP-10%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
+  <img src="https://img.shields.io/badge/Supervisor-7%20checks-0f766e?style=for-the-badge" alt="supervisor">
   <img src="https://img.shields.io/badge/Score-0--100-f59e0b?style=for-the-badge" alt="score">
   <img src="https://img.shields.io/github/actions/workflow/status/QQZping/structcad-toolkit/tests.yml?style=for-the-badge&label=CI" alt="CI">
   <br><br>
-  <a href="#核心能力">核心能力</a> · <a href="#快速开始">快速开始</a> · <a href="#质量复现体系">质量体系</a> · <a href="#客观评分">客观评分</a> · <a href="#ai-标准工作流">工作流</a> · <a href="#mcp-服务">MCP</a> · <a href="#适配器">适配器</a> · <a href="#仓库结构">仓库结构</a>
+  <a href="#效果预览">效果预览</a> · <a href="#核心能力">核心能力</a> · <a href="#快速开始">快速开始</a> · <a href="#质量复现体系">质量体系</a> · <a href="#客观评分">客观评分</a> · <a href="#ai-标准工作流">工作流</a> · <a href="#mcp-服务">MCP</a> · <a href="#适配器">适配器</a> · <a href="#仓库结构">仓库结构</a>
+  <br>
+  <sub><a href="SKILL.md">SKILL.md</a> · <a href="workflow/README.md">workflow/</a> · <a href="examples/make_demo.py">示例</a> · <a href="LICENSE">MIT License</a> · <a href="README.en.md">English</a></sub>
 </div>
 
 <br>
 
+> **一句话：把 GSCAD / GSSAP 的结构计算输出，变成一套可审计、可评分、可复现的规范交付物。**
+
 **structcad-toolkit** 面向广厦 GSCAD / GSSAP 等结构计算软件的输出，提供从 GSSAP 文本解析、规范表格排版、施工图与深化图绘制、PDF 版面与图纸质量审计、计算新鲜度溯源、客观评分，到 MCP 工具服务的完整工具链，并将结构设计交付物的固定流程、版式标准与常见问题固化为可执行的 AI 工作流（SKILL + workflow + templates）。
 
 > 本仓库仅包含工具代码与通用模板，**不包含**任何商业软件（GSCAD / GSSAP / Revit / AutoCAD）的二进制文件、动态链接库或许可文件。使用本工具的基础环境为：广厦 GSCAD、Autodesk Revit、AutoCAD 及 Python。
+
+<details>
+<summary><b>📖 目录</b></summary>
+
+- [效果预览](#效果预览)
+- [核心能力](#核心能力)
+- [快速开始](#快速开始)
+  - [环境要求与安装](#环境要求与安装) · [命令行](#命令行) · [示例代码](#示例代码)
+- [质量复现体系](#质量复现体系)
+- [客观评分](#客观评分)
+- [AI 标准工作流](#ai-标准工作流)
+- [计算新鲜度与溯源](#计算新鲜度与溯源)
+- [MCP 服务](#mcp-服务)
+- [仓库结构](#仓库结构)
+- [适配器](#适配器) · [环境变量](#环境变量) · [测试](#测试)
+- [设计说明与已知限制](#设计说明与已知限制)
+- [许可与合规](#许可与合规)
+
+</details>
+
+---
+
+## 效果预览
+
+<table>
+<tr>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-calc.png" alt="02 计算书页面预览" width="100%"><br>
+  <sub><b>02 计算书</b><br>满宽规范表格、GSSAP 报表自动排版、真实目录页码</sub>
+</td>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-sheet.png" alt="04 施工图页面预览" width="100%"><br>
+  <sub><b>04 施工图（A2）</b><br>标准图框与图签、三级尺寸轴网、墙柱平法平面</sub>
+</td>
+<td align="center" width="33%" valign="top">
+  <img src="docs/assets/preview-deepening.png" alt="05 深化设计图页面预览" width="100%"><br>
+  <sub><b>05 深化设计图（A2）</b><br>预制构件布置、构件编号引注、构件表与构造表</sub>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>以上均为 <code>python templates/project/run_all.py</code> 直接生成的真实页面（示例住宅塔楼模板数据，零手工排版）。</sub></p>
 
 ---
 
@@ -25,29 +72,43 @@
 <table>
 <tr>
 <td width="33%" valign="top">
-<b>规范表格排版</b><br><br>
+<b>📊 规范表格排版</b><br><br>
 <sub><code>Book.table</code> / <code>Book.kv_table</code> / <code>Book.gssap</code> 自动把表格拉满版心 476.2pt：复合表头合并、合计行回填、灰底表头、跨页重复表头、字号自动缩放、<code>² ³</code> 字形回退。</sub>
 </td>
 <td width="33%" valign="top">
-<b>图纸与避让引注</b><br><br>
+<b>📐 图纸与避让引注</b><br><br>
 <sub><code>frame_sheet</code> 标准图框与图签、<code>axis_grid</code> 三级尺寸轴网、墙体转角外延、梁板绘制、<code>LabelPlacer</code> 碰撞避让 + 箭头引注、图例、指北针、比例尺。</sub>
 </td>
 <td width="33%" valign="top">
-<b>版面与图纸门禁</b><br><br>
-<sub><code>audit</code> / <code>qa</code> 检查文字互叠、越界、空白页、低文字页、填充率、标点禁则、目录页码，以及图纸出框、最小字号、图签字段完整性。</sub>
+<b>🚦 版面与图纸门禁</b><br><br>
+<sub><code>audit</code> / <code>qa</code> 检查文字互叠、越界、空白页、低文字页、填充率、标点禁则、目录页码，以及文字压线/压深色块、图纸出框、最小字号、图签字段完整性。</sub>
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
-<b>计算新鲜度溯源</b><br><br>
+<b>🔎 交付物监理</b><br><br>
+<sub><code>supervise</code> 对交付目录做只读巡检：文件规格、版面、文字与图元碰撞、占位/失败标记、数据一致性与数字溯源、计算新鲜度、客观评分，共 7 项 PASS / WARN / FAIL 事实报告。</sub>
+</td>
+<td width="33%" valign="top">
+<b>🔐 计算新鲜度溯源</b><br><br>
 <sub><code>provenance</code> 生成并复核 <code>run_manifest.json</code>（schema <code>/2</code>），证明模型与 9 个核心 GSSAP 输出均为本轮重建/重算产生，拒绝旧模型 + 新计算。</sub>
 </td>
 <td width="33%" valign="top">
-<b>客观评分 0–100</b><br><br>
+<b>🎯 客观评分 0–100</b><br><br>
 <sub><code>score</code> 以纯规则、确定性方式对交付物目录打分：完整性 20、版面 25、图纸 15、溯源 15、内容 15、结构 10，输出 A/B/C/D 等级，用于筛选生成结果。</sub>
 </td>
+</tr>
+<tr>
 <td width="33%" valign="top">
-<b>AI 标准工作流</b><br><br>
+<b>🧩 GSSAP 文本解析</b><br><br>
+<sub>将定宽 GBK 报表解析为结构化 JSON 或 ReportLab 表格：键值块、多级表头合并、两行交错记录、<code>合计</code> 行回填、振型模态块处理与 NaN 清洗。</sub>
+</td>
+<td width="33%" valign="top">
+<b>🔌 MCP 工具服务</b><br><br>
+<sub>以 stdio 方式实现 Model Context Protocol（JSON-RPC 2.0），提供 10 个工具，无需第三方 MCP SDK；审计、评分与监理均可被 AI 客户端直接调用。</sub>
+</td>
+<td width="33%" valign="top">
+<b>🤖 AI 标准工作流</b><br><br>
 <sub><code>SKILL.md</code> 与 <code>workflow/01～11</code> 固化 Phase 0～7 流程；<code>templates/project/</code> 提供 02～06 五个可运行通用模板与一键门禁。</sub>
 </td>
 </tr>
@@ -55,9 +116,8 @@
 
 **更多能力**
 
-- **GSSAP 文本解析**：将定宽 GBK 报表解析为结构化 JSON 或 ReportLab 表格，支持键值块、多级表头合并、两行交错记录、`合计` 行回填与振型模态块处理。
 - **中文文档构建**：`report.Book` 提供封面、两遍构建的详细目录（点线连续、真实页码）、页眉页脚、标点禁则补丁与横向图页。
-- **MCP 工具服务**：以 stdio 方式实现 Model Context Protocol，提供 9 个工具，无需第三方 MCP SDK。
+- **可追溯的数据核对**：`data_audit` 核对计算书引用的指标值与 GSSAP 结果是否一致、同一指标多处是否冲突，并检查带单位数字是否能在源数据中找到，防止编造数据。
 - **可选适配器**：Windows 提权 UI 自动化代理、广厦 GSCAD 无头计算管线（随附 `GsGen.exe`，运行库自举）、AutoCAD DWG 无头提取。
 
 ## 快速开始
@@ -158,6 +218,22 @@ print(audit.format_report(res))
 | `gen_deepening.py` | 05 深化设计图（A2） | 预制构件布置、节点引注、构件表、节点构造表 |
 | `gen_questions.py` | 06 思考题解答 | 每题“分析过程 + 标准表 + 结论” |
 
+### 交付物监理（只读巡检）
+
+`structcad.supervise`（MCP 工具名 `deliverable_supervise`）面向整个交付目录，一次给出 7 项事实检查：`files` / `layout` / `collision` / `integrity` / `data` / `provenance` / `score`，每项状态为 `pass` / `warn` / `fail` / `skip`；没有任何 `fail` 时 `ok = True`。
+
+```python
+from structcad import supervise
+
+rep = supervise.supervise("out/")          # 自动发现 out/ 下 01～06 交付物
+print(supervise.format_report(rep))        # [PASS]/[FAIL] 逐项摘要
+```
+
+- **collision**：文字互叠、文字压线、压在深色填充或图片上（`audit.audit_collision`）。
+- **integrity**：`TODO` / `待补充` / `占位` / `???` / `nan` / `#REF!` 等未完成或失败标记；核对关键指标是否出现在计算书中。
+- **data**：指标值与 `metrics` 是否一致、同一指标多处是否冲突、带单位数字能否溯源到 `data/*.json` / GSSAP 输出。
+- 默认使用严格阈值（填充率 0.55、仅封面/目录页豁免、零碰撞容忍）；`strict=False` 时改用 `spec` / `qa_spec.json` 中的阈值。
+
 ## 客观评分
 
 `python -m structcad score <dir>` 将交付物目录（`01_*.zip` 与 `02..06_*.pdf`，可附 `run_manifest.json`）换算为 0～100 分，用于横向筛选不同模型或不同轮次的生成结果。评分只依赖可测量事实，不使用 LLM 或主观判断，同一批文件重复评分结果一致。
@@ -254,7 +330,7 @@ print(provenance.format_report(rep))
 
 ## MCP 服务
 
-`python -m structcad mcp` 在标准输入输出上实现 MCP（JSON-RPC 2.0，换行分隔），无需额外 SDK。客户端配置示例：
+`python -m structcad mcp` 在标准输入输出上实现 MCP（JSON-RPC 2.0，换行分隔），无需额外 SDK，共提供 **10 个工具**。客户端配置示例：
 
 ```json
 {
@@ -279,6 +355,7 @@ print(provenance.format_report(rep))
 | `provenance_manifest` | 生成 `run_manifest.json`，判定输出与模型是否均为本轮产生 | `prj`, `since?`, `out?`, `note?` |
 | `provenance_verify` | 复核 `run_manifest.json` | `manifest` |
 | `deliverable_score` | 对交付物目录做 0～100 客观评分，返回 JSON 报告 | `dir`, `spec?`, `manifest?`, `min_score?` |
+| `deliverable_supervise` | 只读监理：文件规格、版面、碰撞、完整性、数据一致性/溯源、计算溯源、评分共 7 项检查 | `dir`, `spec?`, `base_dir?`, `manifest?`, `metrics?`, `sources?`, `strict?`, `min_score?` |
 
 ## 仓库结构
 
@@ -292,20 +369,22 @@ structcad-toolkit/
 │  ├─ gssap.py                #   GSSAP 文本解析与 ReportLab 表格流
 │  ├─ report.py               #   ReportLab 中文文档构建器（Book / 目录点线 / 禁则补丁）
 │  ├─ drawing.py              #   2D 结构绘图工具（图框 / 轴网 / 墙梁板 / LabelPlacer / 表格 / 图例）
-│  ├─ audit.py                #   PDF 版面与图纸质检
-│  ├─ qa.py                   #   标准 QA 门禁（版面 + sheet + provenance）
+│  ├─ audit.py                #   PDF 版面与图纸质检（含文字/图元碰撞 audit_collision）
+│  ├─ qa.py                   #   标准 QA 门禁（版面 + sheet + collision + provenance）
+│  ├─ supervise.py            #   交付物监理（只读巡检 7 项，输出 PASS/WARN/FAIL 报告）
+│  ├─ data_audit.py           #   指标一致性、多处冲突与带单位数字溯源
 │  ├─ provenance.py           #   计算新鲜度与溯源
 │  ├─ score.py                #   客观评分（六维度 0～100 分）
 │  ├─ render.py               #   PDF 页面渲染与文字预览
 │  ├─ docx_review.py          #   Word 审阅意见提取
-│  ├─ mcp_server.py           #   MCP stdio 服务（9 个工具）
+│  ├─ mcp_server.py           #   MCP stdio 服务（10 个工具）
 │  ├─ _fitz.py                #   PyMuPDF 导入封装
 │  └─ __main__.py             #   命令行入口
 ├─ adapters/
 │  ├─ uia_agent/              # Windows 提权 UI 自动化代理（HTTP 127.0.0.1:8765）
 │  ├─ gscad/                  # 广厦 GSCAD 无头计算管线、GsGen 客户端与运行库自举脚本
 │  └─ autocad/                # AutoCAD accoreconsole 无头 DWG→DXF→JSON 提取
-├─ docs/assets/               # README 横幅等静态资源
+├─ docs/assets/               # README 横幅与页面预览图
 ├─ examples/                  # 示例 GSSAP 文本与一键演示脚本
 ├─ tests/                     # 冒烟测试（unittest）
 ├─ .github/workflows/tests.yml
@@ -373,7 +452,7 @@ python examples/make_demo.py
 python templates/project/run_all.py
 ```
 
-CI（[`.github/workflows/tests.yml`](.github/workflows/tests.yml)）在 `windows-latest` 与 `ubuntu-latest` 上对 Python 3.10、3.12 执行全量测试，安装命令为 `pip install -e ".[cad]"`。测试覆盖文本解析、文档构建与版面审计、图纸质量门禁、MCP 握手与工具调用、计算新鲜度与模型新鲜度、客观评分（空目录 0 分、溯源满分、模板输出与 CLI 退出码）、DXF 提取及模板全流程生成。
+CI（[`.github/workflows/tests.yml`](.github/workflows/tests.yml)）在 `windows-latest` 与 `ubuntu-latest` 上对 Python 3.10、3.12 执行全量测试，安装命令为 `pip install -e .`（未安装可选依赖 `ezdxf` 时相关 DXF 提取测试自动跳过）。测试覆盖文本解析、文档构建与版面审计、文字/图元碰撞、图纸质量门禁、交付物监理与数据一致性、MCP 握手与工具调用、计算新鲜度与模型新鲜度、客观评分（空目录 0 分、溯源满分、模板输出与 CLI 退出码）、DXF 提取及模板全流程生成。
 
 ## 设计说明与已知限制
 

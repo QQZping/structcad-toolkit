@@ -284,8 +284,17 @@ def kv_flow(pairs, width=476.2, fs=7.5):
     return t
 
 
+NAN_RE = re.compile(r"(?<![A-Za-z0-9_])-?nan(?:\(ind\))?(?![A-Za-z0-9_])", re.I)
+
+
+def clean_nan(txt):
+    """replace numeric failure tokens (nan / -nan(ind) / -nan) with an em dash placeholder."""
+    return NAN_RE.sub("—", txt)
+
+
 def parse_gssap(txt):
     """return list of items: ('h', text) ('p', text) ('kv', pairs) ('table', tbl) ('modesum', mode, vals, dir)."""
+    txt = clean_nan(txt or "")
     lines = txt.splitlines()
     items = []
     i, n = 0, len(lines)
