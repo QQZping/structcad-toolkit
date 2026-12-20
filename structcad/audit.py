@@ -3,7 +3,6 @@
 
 Checks (all read-only):
   * overlap       text spans overlapping each other / text outside page bounds
-  * collision     text vs stroked lines / dark fills / images, and tight text-text overlaps
   * blank         blank pages and low-text pages (text + vector + image heuristics)
   * fill          page fill ratio (bottom-most content y, ignoring header/footer band)
   * kinsoku       lines starting with closing punctuation or ending with opening bracket
@@ -26,30 +25,6 @@ def _doc(pdf):
     return fitz.open(pdf)
 
 
-def _candidate_pairs(spans, cell=64.0):
-    """yield index pairs (a, b), a < b, whose bboxes may intersect (spatial grid).
-
-    Avoids the O(n^2) all-pairs scan on text-heavy pages (e.g. 89-page calculation books with
-    large tables): only spans sharing a grid cell are compared.
-    """
-    grid = {}
-    for idx, sp in enumerate(spans):
-        r = sp[0]
-        for gx in range(int(r.x0 // cell), int(r.x1 // cell) + 1):
-            for gy in range(int(r.y0 // cell), int(r.y1 // cell) + 1):
-                grid.setdefault((gx, gy), []).append(idx)
-    for idx, sp in enumerate(spans):
-        r = sp[0]
-        cand = set()
-        for gx in range(int(r.x0 // cell), int(r.x1 // cell) + 1):
-            for gy in range(int(r.y0 // cell), int(r.y1 // cell) + 1):
-                for j in grid.get((gx, gy), ()):
-                    if j > idx:
-                        cand.add(j)
-        for j in sorted(cand):
-            yield idx, j
-
-
 def audit_overlap(pdf, pages=None, ratio=0.12):
     """detect overlapping text spans and text outside page bounds."""
     doc = _doc(pdf)
@@ -68,208 +43,24 @@ def audit_overlap(pdf, pages=None, ratio=0.12):
                     t = s["text"].strip()
                     if t:
                         spans.append((fitz.Rect(s["bbox"]), t))
-        for a, b in _candidate_pairs(spans):
+        for a in range(len(spans)):
             ra, ta = spans[a]
-            rb, tb = spans[b]
-            if not ra.intersects(rb):
-                continue
-            inter = ra & rb
-            ar = inter.width * inter.height
-            mn = min(ra.width * ra.height, rb.width * rb.height)
-            if mn > 0 and ar / mn > ratio:
-                hits.append({"page": pno, "a": ta[:40], "b": tb[:40], "area": round(ar, 1),
-                             "ratio": round(ar / mn, 2), "x": round(ra.x0, 1), "y": round(ra.y0, 1)})
+            for b in range(a + 1, len(spans)):
+                rb, tb = spans[b]
+                inter = ra & rb
+                if inter.is_empty:
+                    continue
+                ar = inter.width * inter.height
+                mn = min(ra.width * ra.height, rb.width * rb.height)
+                if mn > 0 and ar / mn > ratio:
+                    hits.append({"page": pno, "a": ta[:40], "b": tb[:40], "area": round(ar, 1),
+                                 "ratio": round(ar / mn, 2), "x": round(ra.x0, 1), "y": round(ra.y0, 1)})
         r = pg.rect
         for bb, t in spans:
             if bb.x0 < -1 or bb.x1 > r.width + 1 or bb.y0 < -1 or bb.y1 > r.height + 1:
                 offpage.append({"page": pno, "text": t[:40]})
     doc.close()
     return {"check": "overlap", "hits": hits, "offpage": offpage, "ok": not hits and not offpage}
-
-
-def _seg_clip(p1, p2, r):
-    """Liang-Barsky: clip segment p1-p2 to rect r=(x0,y0,x1,y1); returns (t0,t1) or None."""
-    x0, y0, x1, y1 = r
-    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
-    t0, t1 = 0.0, 1.0
-    for p, q in ((-dx, p1[0] - x0), (dx, x1 - p1[0]), (-dy, p1[1] - y0), (dy, y1 - p1[1])):
-        if abs(p) < 1e-12:
-            if q < 0:
-                return None
-        else:
-            t = q / p
-            if p < 0:
-                if t > t1:
-                    return None
-                if t > t0:
-                    t0 = t
-            else:
-                if t < t0:
-                    return None
-                if t < t1:
-                    t1 = t
-    return (t0, t1) if t1 > t0 else None
-
-
-def _drawing_edges(d):
-    """line segments (p1, p2) of a get_drawings() path (curves approximated by control polygon)."""
-    out = []
-    for it in d.get("items", []):
-        op = it[0]
-        if op == "l":
-            out.append((it[1], it[2]))
-        elif op == "re":
-            rr = it[1]
-            if isinstance(rr, fitz.Rect):
-                pts = [(rr.x0, rr.y0), (rr.x1, rr.y0), (rr.x1, rr.y1), (rr.x0, rr.y1)]
-                out += [(pts[i], pts[(i + 1) % 4]) for i in range(4)]
-        elif op == "qu":
-            q = it[1]
-            pts = [q.ul, q.ur, q.lr, q.ll]
-            out += [(pts[i], pts[(i + 1) % 4]) for i in range(4)]
-        elif op == "c":
-            pts = [it[1], it[2], it[3], it[4]]
-            out += [(pts[i], pts[i + 1]) for i in range(3)]
-    return out
-
-
-def audit_collision(pdf, pages=None, text_ratio=0.05, shrink=0.06, min_clip=1.6,
-                    min_clip_ratio=0.28, dark_fill=0.55, image_ratio=0.25):
-    """text colliding with graphics, dark fills, images, or (slightly) other text.
-
-    Complements audit_overlap (which only compares text spans at a coarse 12% threshold):
-
-      * text-text    two text spans overlap by more than ``text_ratio`` of the smaller bbox
-      * text-stroke  a stroked line / box edge passes through the text (table rules, axis lines,
-                     walls, dimension lines ...): clipped length inside the text bbox exceeds
-                     max(min_clip, min_clip_ratio * min(bbox w, h))
-      * text-fill    text sits on a dark filled shape (luminance < dark_fill), i.e. unreadable
-      * text-image   text overlaps an embedded raster image by more than ``image_ratio``
-    """
-    doc = _doc(pdf)
-    hits = []
-    counts = {"text-text": 0, "text-stroke": 0, "text-fill": 0, "text-image": 0}
-    for i, pg in enumerate(doc):
-        pno = i + 1
-        if pages and pno not in pages:
-            continue
-        spans = []
-        for s in _iter_spans(pg):
-            t = s["text"].strip()
-            if t:
-                spans.append((fitz.Rect(s["bbox"]), t, float(s.get("size", 8.0))))
-        if not spans:
-            continue
-        # ---- text vs text (tight threshold; dot leaders in TOCs are not collisions) ----
-        for a, b in _candidate_pairs(spans):
-            ra, ta, _sa = spans[a]
-            rb, tb, _sb = spans[b]
-            if not ta.strip(".·… ") or not tb.strip(".·… "):
-                continue
-            if not ra.intersects(rb):
-                continue
-            inter = ra & rb
-            ar = inter.width * inter.height
-            mn = min(ra.width * ra.height, rb.width * rb.height)
-            if mn > 0 and ar / mn > text_ratio:
-                counts["text-text"] += 1
-                if len(hits) < 200:
-                    hits.append({"page": pno, "kind": "text-text", "text": ta[:28], "other": tb[:28],
-                                 "ratio": round(ar / mn, 2), "x": round(inter.x0, 1), "y": round(inter.y0, 1)})
-        # ---- text vs drawings (stroked lines / dark fills) ----
-        try:
-            draws = pg.get_drawings()
-        except Exception:
-            draws = []
-        if draws:
-            meta = []
-            for d in draws:
-                drect = d.get("rect")
-                if drect is None:
-                    meta.append(None)
-                    continue
-                typ = d.get("type") or ""
-                fill = d.get("fill") if typ in ("f", "fs") else None
-                lum = None
-                if fill is not None and len(fill) >= 3:
-                    lum = 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2]
-                ops = [it[0] for it in d.get("items", [])]
-                closed = bool(ops) and ((set(ops) <= {"c"}) or (len(ops) == 1 and ops[0] in ("re", "qu")))
-                meta.append({"rect": drect, "type": typ, "color": d.get("color"), "lum": lum, "closed": closed})
-            for sr, txt, size in spans:
-                sh = max(0.4, shrink * size)
-                r = fitz.Rect(sr.x0 + sh, sr.y0 + sh, sr.x1 - sh, sr.y1 - sh)
-                if r.is_empty or r.width <= 0 or r.height <= 0:
-                    continue
-                cx, cy = (sr.x0 + sr.x1) / 2.0, (sr.y0 + sr.y1) / 2.0
-                # topmost fill covering the text center = what is actually visible behind the text
-                top_fill = -1
-                for idx, m in enumerate(meta):
-                    if m is None or m["lum"] is None:
-                        continue
-                    dr = m["rect"]
-                    if dr.x0 <= cx <= dr.x1 and dr.y0 <= cy <= dr.y1:
-                        top_fill = idx
-                if top_fill >= 0 and meta[top_fill]["lum"] < dark_fill:
-                    counts["text-fill"] += 1
-                    if len(hits) < 200:
-                        hits.append({"page": pno, "kind": "text-fill", "text": txt[:28],
-                                     "x": round(sr.x0, 1), "y": round(sr.y0, 1)})
-                for idx, m in enumerate(meta):
-                    if m is None or m["type"] not in ("s", "fs") or m["color"] is None:
-                        continue
-                    drect = m["rect"]
-                    # manual bbox overlap test: zero-height/width rects (single horizontal/vertical
-                    # lines) are "empty" for Rect.intersects() but can still cross text
-                    if drect.x1 < r.x0 or drect.x0 > r.x1 or drect.y1 < r.y0 or drect.y0 > r.y1:
-                        continue
-                    # text inside its own bubble/box is not a collision; strokes hidden under a
-                    # later opaque fill (e.g. the axis line behind a bubble) are not visible
-                    if m["closed"] and drect.contains(sr):
-                        continue
-                    if top_fill > idx:
-                        continue
-                    lim = max(min_clip, min_clip_ratio * min(r.width, r.height))
-                    crossed = False
-                    for a, b in _drawing_edges(draws[idx]):
-                        tt = _seg_clip(a, b, (r.x0, r.y0, r.x1, r.y1))
-                        if not tt:
-                            continue
-                        seg_len = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
-                        if (tt[1] - tt[0]) * seg_len >= lim:
-                            crossed = True
-                            break
-                    if crossed:
-                        counts["text-stroke"] += 1
-                        if len(hits) < 200:
-                            hits.append({"page": pno, "kind": "text-stroke", "text": txt[:28],
-                                         "x": round(sr.x0, 1), "y": round(sr.y0, 1)})
-                        break
-        # ---- text vs images ----
-        try:
-            imgs = pg.get_image_info()
-        except Exception:
-            imgs = []
-        if imgs:
-            for sr, txt, _size in spans:
-                s_area = sr.width * sr.height
-                if s_area <= 0:
-                    continue
-                for im in imgs:
-                    bb = im.get("bbox")
-                    if not bb:
-                        continue
-                    ir = fitz.Rect(bb)
-                    if not ir.intersects(sr):
-                        continue
-                    if (ir & sr).get_area() > image_ratio * s_area:
-                        counts["text-image"] += 1
-                        if len(hits) < 200:
-                            hits.append({"page": pno, "kind": "text-image", "text": txt[:28],
-                                         "x": round(sr.x0, 1), "y": round(sr.y0, 1)})
-                        break
-    doc.close()
-    return {"check": "collision", "hits": hits, "counts": counts, "ok": not hits}
 
 
 def audit_blank(pdf, ignore_low_pages=(1,), text_low_min=60):
@@ -510,12 +301,8 @@ def audit_sheet(pdf, min_font=4.5, pages=None, require=DEFAULT_TITLE_FIELDS, che
     return out
 
 
-def audit_all(pdf, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60, collision=True):
-    """run the full audit suite; toc check only when toc_pages is given.
-
-    ``collision=False`` skips the (slower) text-vs-graphics scan when the caller runs
-    ``audit_collision`` separately.
-    """
+def audit_all(pdf, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60):
+    """run the full audit suite; toc check only when toc_pages is given."""
     out = {
         "pdf": pdf,
         "overlap": audit_overlap(pdf),
@@ -523,8 +310,6 @@ def audit_all(pdf, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_lo
         "fill": audit_fill(pdf, low=fill_low),
         "kinsoku": audit_kinsoku(pdf),
     }
-    if collision:
-        out["collision"] = audit_collision(pdf)
     if toc_pages:
         out["toc"] = audit_toc(pdf, n_toc_pages=toc_pages)
     out["ok"] = all(v.get("ok", True) for v in out.values() if isinstance(v, dict))
@@ -539,14 +324,6 @@ def format_report(res):
                                                        "OK" if ov.get("ok") else "FAIL"))
     for h in ov.get("hits", [])[:12]:
         lines.append("   p%d %.2f %r <> %r @(%.0f,%.0f)" % (h["page"], h["ratio"], h["a"][:22], h["b"][:22], h["x"], h["y"]))
-    co = res.get("collision", {})
-    if co:
-        cc = co.get("counts", {})
-        lines.append("[collision] total=%d (text-text=%d text-stroke=%d text-fill=%d text-image=%d) %s" % (
-            len(co.get("hits", [])), cc.get("text-text", 0), cc.get("text-stroke", 0), cc.get("text-fill", 0),
-            cc.get("text-image", 0), "OK" if co.get("ok") else "FAIL"))
-        for h in co.get("hits", [])[:12]:
-            lines.append("   p%d %s %r @(%.0f,%.0f)" % (h["page"], h["kind"], h.get("text", "")[:22], h.get("x", 0), h.get("y", 0)))
     bk = res.get("blank", {})
     lines.append("[blank] pages=%d blank=%s text_low=%s %s" % (bk.get("pages", 0), bk.get("blank"), bk.get("text_low"),
                                                                "OK" if bk.get("ok") else "FAIL"))

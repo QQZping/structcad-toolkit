@@ -1,0 +1,9 @@
+reportlab>=3.6
+pymupdf>=1.23
+python-docx>=1.0
+
+[cad]
+ezdxf>=1.0
+
+[uia]
+pillow>=9

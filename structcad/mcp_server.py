@@ -172,29 +172,6 @@ TOOLS = [
             "required": ["dir"],
         },
     },
-    {
-        "name": "deliverable_supervise",
-        "description": "Supervise a deliverables directory (read-only): file specs (presence, naming, "
-                       "readability, zip integrity), layout/sheet audit, integrity scan (placeholder / "
-                       "failure tokens such as TODO, 待补充, 占位, nan, #REF! plus key-number trace against "
-                       "GSSAP metrics), provenance verification (run_manifest.json) and objective score. "
-                       "Returns per-check status pass/warn/fail/skip with details.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "dir": {"type": "string", "description": "directory with deliverables (or its out/ subdir)"},
-                "spec": {"type": "string", "description": "optional path to qa_spec.json (thresholds, per-file checks, provenance)"},
-                "base": {"type": "string", "description": "base directory for relative paths in spec"},
-                "manifest": {"type": "string", "description": "optional run_manifest.json path"},
-                "metrics": {"type": "object", "description": "optional metrics dict for the number trace"},
-                "sources": {"type": "array", "items": {"type": "string"},
-                            "description": "optional files/dirs used as the source corpus for the number trace"},
-                "strict": {"type": "boolean", "description": "strict layout thresholds (default true)"},
-                "min_score": {"type": "number", "description": "score threshold, default 60"},
-            },
-            "required": ["dir"],
-        },
-    },
 ]
 
 
@@ -318,23 +295,6 @@ def _tool_deliverable_score(args):
                             min_pass=float(args.get("min_score", 60)))
 
 
-def _tool_deliverable_supervise(args):
-    from . import supervise as _sup
-    spec = None
-    if args.get("spec"):
-        with open(args["spec"], "r", encoding="utf-8") as f:
-            spec = json.load(f)
-    if args.get("base"):
-        base = args["base"]
-    elif args.get("spec"):
-        base = os.path.dirname(os.path.abspath(args["spec"]))
-    else:
-        base = args["dir"]
-    return _sup.supervise(args["dir"], spec=spec, base_dir=base, manifest=args.get("manifest"),
-                          metrics=args.get("metrics"), min_score=float(args.get("min_score", 60)),
-                          sources=args.get("sources"), strict=bool(args.get("strict", True)))
-
-
 HANDLERS = {
     "pdf_audit": _tool_pdf_audit,
     "pdf_render": _tool_pdf_render,
@@ -345,7 +305,6 @@ HANDLERS = {
     "provenance_manifest": _tool_provenance_manifest,
     "provenance_verify": _tool_provenance_verify,
     "deliverable_score": _tool_deliverable_score,
-    "deliverable_supervise": _tool_deliverable_supervise,
 }
 
 

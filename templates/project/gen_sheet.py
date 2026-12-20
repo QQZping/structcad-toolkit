@@ -94,8 +94,8 @@ def _page_notes(c, pw, ph, cfg):
         ["预制楼梯", "UHPC", "HRB400"],
     ], [180, 150, 210], row_h=18, fs=7.2)
 
-    dr.txt(c, x, 826, "四、施工及构造要求", font=report.HEI, size=9.5)
-    dr.wrap_text(c, x, 806, 600, [
+    dr.txt(c, x, 840, "四、施工及构造要求", font=report.HEI, size=9.5)
+    dr.wrap_text(c, x, 820, 600, [
         "1. 剪力墙、梁、板混凝土强度等级均为 C30，后浇带及灌芯采用 C35 微膨胀混凝土；",
         "2. 钢筋采用 HRB400（主筋）与 HPB300（箍筋、构造筋）；",
         "3. 现浇板厚 120mm，叠合板底板厚 60mm、后浇叠合层厚 70mm；",
@@ -103,23 +103,23 @@ def _page_notes(c, pw, ph, cfg):
         "5. 未注明构造均按现行国家规范及 22G101-1 图集执行。",
     ], font=report.SONG, fs=7.2, lh=11.4)
 
-    dr.txt(c, x, 711, "五、计算与出图说明", font=report.HEI, size=9.5)
-    dr.wrap_text(c, x, 691, 600, [
+    dr.txt(c, x, 725, "五、计算与出图说明", font=report.HEI, size=9.5)
+    dr.wrap_text(c, x, 705, 600, [
         "本图数据来自 project.json 与 data/*.json，墙梁板坐标与计算模型一致；",
         "标注文字置于构件外空白处并用箭头引注，未使用白色底块遮盖图线；",
         "表格列宽拉满版心、表头灰底、跨页重复表头，全部由 structcad 统一生成。",
     ], font=report.SONG, fs=7.2, lh=11.4)
 
-    dr.txt(c, x, 626, "六、结构体系与传力路径", font=report.HEI, size=9.5)
-    dr.wrap_text(c, x, 606, 600, [
+    dr.txt(c, x, 640, "六、结构体系与传力路径", font=report.HEI, size=9.5)
+    dr.wrap_text(c, x, 620, 600, [
         "竖向荷载经楼板传至剪力墙与框架梁，再由剪力墙传至基础承台与桩基；",
         "水平地震作用与风荷载由剪力墙承担，楼板作为刚性隔板协调各抗侧力构件变形；",
         "5F 及以上叠合板通过后浇层与叠合层形成整体，空腔墙通过灌芯与插筋连接；",
         "结构竖向刚度均匀、平面规则，传力路径连续明确。",
     ], font=report.SONG, fs=7.2, lh=11.4)
 
-    dr.txt(c, x, 536, "七、主要设计参数", font=report.HEI, size=9.5)
-    dr.wrap_text(c, x, 516, 600, [
+    dr.txt(c, x, 550, "七、主要设计参数", font=report.HEI, size=9.5)
+    dr.wrap_text(c, x, 530, 600, [
         "结构设计使用年限 50 年，结构安全等级二级，地基基础设计等级乙级；",
         "抗震设防类别为标准设防类（丙类），抗震等级按规范确定；",
         "基本雪压 0.35kN/m²，基本风压 0.35kN/m²，地面粗糙度 B 类；",

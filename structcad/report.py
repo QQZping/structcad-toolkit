@@ -302,19 +302,13 @@ class _TocFlow(Flowable):
             fn = HEI if lvl == 1 else SONG
             ind = 0.0 if lvl == 1 else (14.0 if lvl == 2 else 28.0)
             c.setFillGray(0)
+            c.setFont(fn, fs)
+            c.drawString(ind, y, t)
+            tw = c.stringWidth(t, fn, fs)
             pgs = str(pg) if pg else ""
             c.setFont(SONG, 10)
             pw = c.stringWidth(pgs, SONG, 10)
-            avail = self.width - ind - pw - 18.0
-            c.setFont(fn, fs)
-            tw = c.stringWidth(t, fn, fs)
-            if avail > 0 and tw > avail:
-                # long CJK titles used to run into the dot leader / page number: shrink to fit
-                fs = max(6.8, fs * avail / tw)
-                c.setFont(fn, fs)
-                tw = c.stringWidth(t, fn, fs)
-            c.drawString(ind, y, t)
-            x0 = ind + tw + 9.0
+            x0 = ind + tw + 7.0
             x1 = self.width - pw - 4.0
             if x1 > x0 + 6.0:
                 c.setFillGray(0.35)
@@ -412,14 +406,10 @@ class Book:
         else:
             self.story.append(NextPageTemplate("land"))
             self.story.append(PageBreak())
-        from reportlab.platypus import KeepTogether
-        W = landscape(self.pagesize)[0] - 42 * mm - 26
-        block = []
         if cap:
-            block.append(Paragraph(cap, self.S["cap"]))
-        block.append(DrawFlow(fn, W, hpt))
-        # keep caption and figure on the same landscape page (never split across pages)
-        self.story.append(KeepTogether(block))
+            self.story.append(Paragraph(cap, self.S["cap"]))
+        W = landscape(self.pagesize)[0] - 42 * mm - 26
+        self.story.append(DrawFlow(fn, W, hpt))
         self._land_open = True
 
     # ----- building blocks -----
@@ -445,15 +435,9 @@ class Book:
             self.toc.append((3, t))
         self.story.append(Paragraph(t, self.S["h3"]))
 
-    def gssap(self, txt, width=None, clean_nan=True):
-        """render a GSSAP text output as clean formatted tables (full text width).
-
-        ``clean_nan`` replaces GSSAP's numerical-failure tokens (``-nan(ind)`` / ``nan``)
-        with ``—`` so a failed eigenvalue run does not print raw NaN garbage into the book."""
+    def gssap(self, txt, width=None):
+        """render a GSSAP text output as clean formatted tables (full text width)."""
         self._close_land()
-        if clean_nan and txt:
-            txt = re.sub(r"-?nan\(ind\)", "—", txt)
-            txt = re.sub(r"(?<![A-Za-z0-9_])nan(?![A-Za-z0-9_])", "—", txt)
         from . import gssap as gf
         width = width or (A4[0] - 22 * mm - 20 * mm)
         items = gf.parse_gssap(txt)

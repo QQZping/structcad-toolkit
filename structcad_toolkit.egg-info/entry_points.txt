@@ -1,0 +1,2 @@
+[console_scripts]
+structcad = structcad.__main__:main

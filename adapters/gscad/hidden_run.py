@@ -188,9 +188,6 @@ class Runner:
         self.progress = 0
         self.reached_100 = False
         self.last_progress_text = ""
-        self.click_counts = {}      # (hwnd, texts, button) -> clicks
-        self.max_same_clicks = 10   # a modal dialog that survives N clicks is stuck
-        self.stuck_dialog = None
 
     def log(self, msg):
         line = time.strftime("%H:%M:%S") + " " + msg
@@ -268,16 +265,6 @@ class Runner:
                                 break
                     if pick is None:
                         pick = buttons[0][0]
-                    ckey = (hwnd, tuple(texts), pick)
-                    cnt = self.click_counts.get(ckey, 0) + 1
-                    self.click_counts[ckey] = cnt
-                    if cnt > self.max_same_clicks:
-                        if self.stuck_dialog is None:
-                            self.stuck_dialog = {"hwnd": hwnd, "title": title, "text": joined,
-                                                 "clicks": cnt - 1}
-                            self.log("DIALOG_STUCK hwnd=%s title=%r text=%r clicks=%d (stop clicking)" % (
-                                hwnd, title, joined, cnt - 1))
-                        continue
                     user32.PostMessageW(pick, BM_CLICK, 0, 0)
                     self.log("CLICKED dialog button hwnd=%s" % pick)
 
@@ -433,16 +420,6 @@ def main():
 
     while time.time() - t0 < a.timeout:
         runner.handle_dialogs(hdesk, pi.dwProcessId)
-        if runner.stuck_dialog is not None:
-            d = runner.stuck_dialog
-            runner.log("STOP_DIALOG_STUCK title=%r text=%r clicks=%d" % (d.get("title"), d.get("text"), d.get("clicks", 0)))
-            kernel32.TerminateProcess(pi.hProcess, 1)
-            kernel32.WaitForSingleObject(pi.hProcess, 1000)
-            code = 1
-            exited = True
-            stop_mode = "dialog_stuck"
-            status["error"] = "dialog stuck: %s | %s" % (d.get("title"), d.get("text"))
-            break
         w = kernel32.WaitForSingleObject(pi.hProcess, 200)
         if w == 0:
             exited = True
@@ -530,9 +507,8 @@ def main():
         ec = wintypes.DWORD()
         kernel32.GetExitCodeProcess(pi.hProcess, ctypes.byref(ec))
         code = int(ec.value)
-        if stop_mode != "dialog_stuck":
-            stop_mode = "exited"
-        runner.log("EXITED code=%s stop_mode=%s elapsed=%.1fs" % (code, stop_mode, time.time() - t0))
+        stop_mode = "exited"
+        runner.log("EXITED code=%s elapsed=%.1fs" % (code, time.time() - t0))
         if evidence_mode:
             # Validate evidence even when the process exited on its own.
             ev_ok, evidence = check_evidence(a.done_dir, done_files, a.done_floor_prefix,

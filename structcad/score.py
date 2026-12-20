@@ -203,7 +203,7 @@ def _score_layout(pdfs, spec):
         if not path:
             continue
         res = _audit.audit_all(path, toc_pages=None, fill_low=spec["fill_low"], ignore_low_pages=(1,),
-                               text_low_min=int(spec["text_low_min"]), collision=False)
+                               text_low_min=int(spec["text_low_min"]))
         tot["overlap"] += len(res["overlap"]["hits"])
         tot["offpage"] += len(res["overlap"]["offpage"])
         tot["blank"] += len(res["blank"]["blank"])
@@ -270,9 +270,8 @@ def _find_manifest(directory, spec, manifest):
     if spec.get("manifest"):
         q = spec["manifest"]
         return q if os.path.isabs(q) else os.path.join(directory, q)
-    parent = os.path.dirname(os.path.abspath(directory.rstrip("\\/")))
     for c in (os.path.join(directory, "run_manifest.json"), os.path.join(directory, "out", "run_manifest.json"),
-              os.path.join(directory, "data", "run_manifest.json"), os.path.join(parent, "run_manifest.json")):
+              os.path.join(directory, "data", "run_manifest.json")):
         if os.path.isfile(c):
             return c
     return None

@@ -29,7 +29,7 @@ python adapters/autocad/dwg_extract.py "附件二：地勘剖面图及钻孔柱�
   "lines": [{"layer": "AXIS", "x1": 0, "y1": 0, "x2": 12000, "y2": 0}],
   "polylines": [{"layer": "WALL", "closed": true, "points": [[x, y], …]}],
   "circles": [{"layer": "COLUMN", "x": …, "y": …, "r": …}],
-  "inserts": [{"layer": "AXIS", "name": "_AXISO", "x": …, "y": …, "attribs": {"A": "5-1"}}]
+  "inserts": [{"layer": "AXIS_BUBBLE", "name": "BUBBLE", "x": …, "y": …}]
 }
 ```
 

@@ -148,33 +148,6 @@ def _cmd_score(args):
     return 0 if rep["pass"] else 1
 
 
-def _cmd_supervise(args):
-    from . import qa, supervise
-    spec = qa.load_spec(args.spec) if args.spec else None
-    if args.base:
-        base = args.base
-    elif args.spec:
-        base = os.path.dirname(os.path.abspath(args.spec))
-    else:
-        base = args.dir
-    metrics = None
-    if args.metrics:
-        with open(args.metrics, "r", encoding="utf-8") as f:
-            metrics = json.load(f)
-    sources = [x.strip() for x in args.sources.split(",") if x.strip()] if args.sources else None
-    rep = supervise.supervise(args.dir, spec=spec, base_dir=base, manifest=args.manifest,
-                               metrics=metrics, min_score=args.min_score, sources=sources,
-                               strict=not args.no_strict)
-    if args.out:
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=1, default=str)
-    if args.json:
-        print(json.dumps(rep, ensure_ascii=False, indent=1, default=str))
-    else:
-        print(supervise.format_report(rep))
-    return 0 if rep["ok"] else 1
-
-
 def _cmd_agent(args):
     kw = {}
     for a in args.kv:
@@ -205,7 +178,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser(prog="structcad", description="structcad-toolkit CLI")
-    ap.add_argument("--version", action="version", version="structcad-toolkit 1.7.0")
+    ap.add_argument("--version", action="version", version="structcad-toolkit 1.5.1")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("audit", help="audit a PDF for layout problems")
@@ -274,22 +247,6 @@ def main(argv=None):
     p.add_argument("--min-score", type=float, default=60.0, help="pass threshold, default 60")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_score)
-
-    p = sub.add_parser("supervise", help="supervise a deliverables directory (files, layout, integrity, provenance, score)")
-    p.add_argument("dir", help="directory containing 01_*.zip and 02..06_*.pdf (or its out/ subdir)")
-    p.add_argument("--spec", default=None, help="optional qa_spec.json (thresholds, per-file checks, provenance manifest)")
-    p.add_argument("--base", default=None, help="base directory for relative paths in spec (default: spec dir or dir)")
-    p.add_argument("--manifest", default=None, help="run_manifest.json for provenance verification")
-    p.add_argument("--metrics", default=None, help="metrics JSON for the number trace (default: from manifest)")
-    p.add_argument("--min-score", type=float, default=60.0, help="score threshold for the score check, default 60")
-    p.add_argument("--sources", default=None,
-                   help="comma separated files/dirs used as source corpus for the number trace "
-                        "(default: project data/, metrics and the GSSAP project dir)")
-    p.add_argument("--no-strict", action="store_true",
-                   help="use qa_spec thresholds instead of the strict defaults (fill 0.55, cover/TOC exempt, 0 collisions)")
-    p.add_argument("--out", default=None, help="write the JSON report to this path")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=_cmd_supervise)
 
     p = sub.add_parser("mcp", help="run MCP stdio server")
     p.set_defaults(fn=lambda a: (__import__("structcad.mcp_server", fromlist=["main"]).main(), 0)[1])

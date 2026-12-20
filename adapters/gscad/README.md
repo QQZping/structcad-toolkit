@@ -85,18 +85,6 @@ python adapters\gscad\prepare_gsgen.py
 如需重新编译（可选）：用 .NET Framework 4.x x64 编译 `gsgen/*.cs`（`CssCadInterface.cs` 为 GSCAD
 类型库生成的互操作声明，命名空间 `GsRevit`），产物放回 `gsgen/bin/GsGen.exe`，或设置 `STRUCTCAD_GSGEN`。
 
-## 已知引擎限制与容错（真实工程总结）
-
-| 项 | 说明 | 已固化处理 |
-| --- | --- | --- |
-| 板跨度 | `FormAPlanSlab` 板短边 ≤ 2.0m 时 GSSAP 弹 `nFreeDOF=0` 挂住 | `Model.slab` 校验 `SLAB_MIN_SIDE=2.05` 并抛 `ValueError` |
-| 板顶点数 | ≥16 个顶点导致堆损坏 `0xC0000374` | `Model.slab` 校验 `SLAB_MAX_PTS=14` |
-| GSP 分解失败 | `-20/-21` → 进程 `0xC0000409`；多因相邻层墙/板/梁不自洽 | `model.RC_NOTES`/`rc_note()` 翻译退出码并写入 report |
-| 工程恢复弹窗 | 上次崩溃残留 `<prj>/Back`，下次 `sscad64` 弹“工程恢复”并被无限点击 | `pipeline._clean_recovery()` 启动前删除 `Back/`；`hidden_run` 同对话框点击 >10 次判 `dialog_stuck` 终止 |
-| `OK AXIS 0` | 轴线命令返回 0，属正常 | 不影响计算 |
-| 失败诊断 | 失败信息现在包含退出码释义与弹窗文本 | `report["errors"]` 里 `exit_code=0x...`、`dialogs=[...]`、`runner: ...` |
-| 计算时长 | 34 层真实模型约 7~10 分钟 | `run_gssap(timeout=...)` 建议按层数取 600~1500s |
-
 ## 新鲜度与溯源（必须）
 
 每次交付前必须**从零重建模型并重新运行 GSSAP**，不得复用历史模型或历史输出：

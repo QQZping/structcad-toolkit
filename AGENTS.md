@@ -1,28 +1,11 @@
-# AGENTS.md — 仓库说明
+# AGENTS.md — 给 AI 编码代理的仓库须知
 
-本仓库是结构交付物的**工具库**（`structcad` 包 + `adapters` + 模板 + 可选参考笔记），不是成品交付物。代码只提供能力，不规定使用顺序。
+本仓库是 **工具 + 标准流程**，不是成品交付物。AI 在本仓库或使用本仓库新建项目时：
 
-## 目录
-
-- `structcad/`：核心 Python 包
-  - `audit.py` 版面/图纸审计；`qa.py` 按 spec 汇总；`supervise.py` 交付目录监理（文件规格、版面、完整性、溯源、评分汇总）
-  - `score.py` 0–100 客观评分；`provenance.py` 计算新鲜度/溯源；`render.py` 页面渲染
-  - `report.py` ReportLab 中文文档；`drawing.py` 结构绘图；`gssap.py` GSSAP 文本解析；`docx_review.py` Word 审阅意见提取
-  - `mcp_server.py` MCP stdio 服务（10 个工具）
-- `adapters/gscad/`：`model.py`（GsGen 建模）、`compute.py` / `pipeline.py`（GSSAP 无头计算）、`results.py`、`gsgen/`
-- `adapters/autocad/dwg_extract.py`：DWG → JSON（含块属性）；`adapters/uia_agent/`：Windows 提权 UI 代理
-- `templates/project/`：可运行示例；`workflow/`：可选参考笔记（经验与版式标准，不是流程）
-- `tests/`：单元测试；`examples/`：示例数据与 demo
-
-## 常用命令
-
-- 测试：`python -m unittest discover -s tests -v`
-- 示例：`python examples/make_demo.py`；模板：`python templates/project/run_all.py`
-- CLI：`python -m structcad --help`（`audit` / `render` / `outline` / `parse` / `docx` / `qa` / `manifest` / `verify` / `score` / `supervise` / `mcp` / `agent`）
-
-## 约定（事实）
-
-- 检查类函数只读文件、返回 dict；输入无法解析时在返回值里给出错误信息，不修改被检查的文件。
-- 测试使用临时目录，不依赖本机 GSCAD；涉及 GSCAD / Windows 的测试在缺少环境时跳过。
-- 默认阈值在 `audit.py`、`qa.py`、`score.py` 顶部；`workflow/` 里的数字（版心宽度、填充率、页数）来自实际项目经验，可按项目调整。
-- 已知引擎限制（板短边 > 2.05 m、顶点 ≤ 14、GSP 分解失败含义、`Back/` 恢复弹窗等）写在 `SKILL.md` 第三节与 `workflow/09_lessons_learned.md`。
+1. **先读 `SKILL.md`**，严格按 Phase 0 → Phase 7 顺序执行；每个交付物生成后必须过 `structcad qa` 门禁。
+2. **版式与绘图规则**在 `workflow/`：03 计算书、04 基础、05 施工图、06 深化、07 思考题、08 门禁、09 踩坑记录。遇到排版/图纸问题先查 09。
+3. **数据与代码分离**：项目数据放 `project.json` / `data/*.json` / GSSAP 输出；生成脚本只读数据，不硬编码坐标。
+4. **不得绕过门禁 / 不得手绘版式**：禁止调高阈值、删减检查、用白色色块遮盖文字/图形、或跳过目检；表格用 `Book.table/kv_table/gssap`（自动满宽）、图纸用 `frame_sheet/axis_grid/LabelPlacer/canvas_table`，逐项质量对照见 `workflow/10_quality_map.md`。
+5. **改动公共代码后**必须运行：`python -m unittest discover -s tests -v`，并确认 `examples/make_demo.py`、`templates/project/run_all.py` 仍 PASS。
+6. **禁止复用旧模型 / 旧脚本**：`since` 必须在 Phase 2 建模（GsGen）之前记录；必须本轮从零重建 `.prj/.gsp`（产生新的 `gsgen_*.cmd`）并重跑 GSSAP，`run_manifest.json` 的 `fresh_ok`（`outputs_ok and model_ok`）必须为 True；不得复制其它工程的 `scripts/`、`work/`、`out/`。
+7. 新增“症状 → 根因 → 修法”经验请追加到 `workflow/09_lessons_learned.md`。
