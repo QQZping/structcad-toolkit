@@ -1,5 +1,7 @@
 # 02 无头计算、结果采集与结构红线
 
+> 参考笔记（可选）：本文是某类项目的经验与常用标准，不是必须遵循的流程；按需取用，以工具返回的事实为准。
+
 > **总原则：每次交付都必须从零重建模型 + 本机重新运行 GSSAP，禁止复用 / 复现历史结果。**
 > 新鲜度由 `run_manifest.json`（`structcad.provenance`，schema `structcad-run-manifest/2`）强制证明：
 > `outputs_ok`（9 个输出新鲜）**且** `model_ok`（模型本轮重建）才 `fresh_ok=True`；

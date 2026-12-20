@@ -2,9 +2,8 @@
 """Standardised QA gate for calculation books / drawing PDFs.
 
 A single JSON spec describes the files and per-file thresholds; ``gate_many`` returns
-a pass/fail report.  This is the machine-enforced part of the workflow standard
-(see SKILL.md / workflow/08_qa_gates.md): no deliverable is considered done until the
-gate returns ``ok = True``.
+a pass/fail report.  The gate is read-only: it reports violations and leaves the
+decision to the caller (see ``structcad.supervise`` for a combined report).
 
 Spec example (``qa_spec.json``)::
 
@@ -28,6 +27,7 @@ from . import audit
 
 DEFAULT_SPEC = {
     "overlap": {"max_hits": 0, "max_offpage": 0},
+    "collision": {"max_hits": 0},
     "blank": {"allow_blank": 0, "allow_text_low": 0},
     "fill": {"max_low_pages": 0},
     "kinsoku": {"max_violations": 0},
@@ -36,7 +36,7 @@ DEFAULT_SPEC = {
 
 
 def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), text_low_min=60,
-         min_pages=None, sheet=None):
+         min_pages=None, sheet=None, collision=True):
     """run the QA gate on one PDF; returns a structured report.
 
     ``sheet`` enables drawing-sheet checks (dict or True): inner-border containment, minimum
@@ -49,13 +49,19 @@ def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), t
         return {"pdf": pdf, "ok": False, "violations": [{"check": "exists", "detail": "file not found"}],
                 "summary": {}}
     res = audit.audit_all(pdf, toc_pages=toc_pages, fill_low=fill_low,
-                          ignore_low_pages=tuple(ignore_low_pages), text_low_min=text_low_min)
+                          ignore_low_pages=tuple(ignore_low_pages), text_low_min=text_low_min,
+                          collision=collision)
     n_pages = res["blank"]["pages"]
     ov = res["overlap"]
     if len(ov["hits"]) > spec["overlap"]["max_hits"]:
         violations.append({"check": "overlap", "count": len(ov["hits"]), "items": ov["hits"][:10]})
     if len(ov["offpage"]) > spec["overlap"]["max_offpage"]:
         violations.append({"check": "offpage", "count": len(ov["offpage"]), "items": ov["offpage"][:10]})
+    col = res.get("collision", {})
+    max_col = spec.get("collision", {}).get("max_hits", 0)
+    if len(col.get("hits", [])) > max_col:
+        violations.append({"check": "collision", "count": len(col.get("hits", [])),
+                           "counts": col.get("counts", {}), "items": col.get("hits", [])[:10]})
     if len(res["blank"]["blank"]) > spec["blank"]["allow_blank"]:
         violations.append({"check": "blank", "pages": res["blank"]["blank"]})
     if len(res["blank"]["text_low"]) > spec["blank"]["allow_text_low"]:
@@ -78,6 +84,8 @@ def gate(pdf, spec=None, toc_pages=None, fill_low=0.55, ignore_low_pages=(1,), t
         "pages": n_pages,
         "overlap_hits": len(ov["hits"]),
         "offpage": len(ov["offpage"]),
+        "collision_hits": len(col.get("hits", [])),
+        "collision_counts": col.get("counts", {}),
         "blank": res["blank"]["blank"],
         "text_low": res["blank"]["text_low"],
         "low_fill_pages": res["fill"]["low"],

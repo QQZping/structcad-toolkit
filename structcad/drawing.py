@@ -123,6 +123,8 @@ def draw_beams(view, beams, lw=0.5, g=0.2):
 
 
 def draw_slabs(view, slabs, lw=0.5, g=0.55, dash=None):
+    """draw slab outlines; each item is either a rectangle dict {"x0","y0","x1","y1"}
+    or a polygon point sequence [(x, y), ...] (e.g. the "slabs" list in data/structure.json)."""
     c = view.c
     c.saveState()
     c.setStrokeGray(g)
@@ -130,8 +132,19 @@ def draw_slabs(view, slabs, lw=0.5, g=0.55, dash=None):
     if dash:
         c.setDash(*dash)
     for sl in slabs:
-        c.rect(view.X(sl["x0"]), view.Y(sl["y0"]), (sl["x1"] - sl["x0"]) * view.s,
-               (sl["y1"] - sl["y0"]) * view.s, stroke=1, fill=0)
+        if isinstance(sl, dict):
+            c.rect(view.X(sl["x0"]), view.Y(sl["y0"]), (sl["x1"] - sl["x0"]) * view.s,
+                   (sl["y1"] - sl["y0"]) * view.s, stroke=1, fill=0)
+        else:
+            pts = list(sl)
+            if len(pts) < 2:
+                continue
+            p = c.beginPath()
+            p.moveTo(view.X(pts[0][0]), view.Y(pts[0][1]))
+            for x, y in pts[1:]:
+                p.lineTo(view.X(x), view.Y(y))
+            p.close()
+            c.drawPath(p, stroke=1, fill=0)
     c.restoreState()
 
 
@@ -592,13 +605,20 @@ def hatch_rect(c, x, y, w, h, spacing=5.0, angle=45.0, gray=0.55, lw=0.3):
 
 
 def canvas_table(c, x, y, rows, col_w, row_h=13, fs=7.0, header_rows=1, font=SONG, header_font=HEI,
-                 aligns=None, wrap=False, lh=None):
+                 aligns=None, wrap=False, lh=None, max_width=None):
     """draw a bordered table with top-left at (x, y); returns bottom y.
-    Cells containing ² ³ fall back to SONG when the font lacks those glyphs (SimHei)."""
+    Cells containing ² ³ fall back to SONG when the font lacks those glyphs (SimHei).
+    When ``max_width`` is given and the columns are wider, all column widths are scaled
+    proportionally so the table never overflows the drawing frame."""
     c.saveState()
     c.setStrokeGray(0.1)
     c.setLineWidth(0.4)
+    col_w = list(col_w)
     tw = sum(col_w)
+    if max_width and tw > max_width > 0:
+        k = float(max_width) / tw
+        col_w = [w * k for w in col_w]
+        tw = sum(col_w)
     lh = lh or (fs * 1.32)
     bad_s = set(u"，。；：、？！）】》」』”’…")
     bad_e = set(u"（【《「『“‘")

@@ -2,10 +2,10 @@
   <img src="docs/assets/banner-en.svg" alt="structcad-toolkit" width="100%">
   <br><br>
   <a href="README.md"><img src="https://img.shields.io/badge/Language-简体中文-e11d48?style=for-the-badge" alt="简体中文"></a>
-  <img src="https://img.shields.io/badge/version-1.5.1-0ea5e9?style=for-the-badge" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.0-0ea5e9?style=for-the-badge" alt="version">
   <img src="https://img.shields.io/badge/Python-3.9%2B-3776ab?style=for-the-badge&logo=python&logoColor=white" alt="python">
   <img src="https://img.shields.io/badge/License-MIT-16a34a?style=for-the-badge" alt="license">
-  <img src="https://img.shields.io/badge/MCP-9%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
+  <img src="https://img.shields.io/badge/MCP-10%20tools-7c3aed?style=for-the-badge" alt="mcp tools">
   <img src="https://img.shields.io/badge/Score-0--100-f59e0b?style=for-the-badge" alt="score">
   <img src="https://img.shields.io/github/actions/workflow/status/QQZping/structcad-toolkit/tests.yml?style=for-the-badge&label=CI" alt="CI">
   <br><br>
@@ -14,7 +14,7 @@
 
 <br>
 
-**structcad-toolkit** targets the output of structural analysis software such as Glodon GSCAD / GSSAP. It provides an integrated toolchain covering GSSAP text parsing, standard table typesetting, construction and prefabrication drawing generation, PDF layout and drawing quality auditing, computation provenance verification, objective scoring, and an MCP tool server. It also codifies the fixed workflow, layout standards and common pitfalls of structural design deliverables into an executable AI workflow (SKILL + workflow + templates).
+**structcad-toolkit** targets the output of structural analysis software such as Glodon GSCAD / GSSAP. It provides an integrated toolchain covering GSSAP text parsing, standard table typesetting, construction and prefabrication drawing generation, PDF layout and drawing quality auditing, computation provenance verification, objective scoring, and an MCP tool server. It also provides deliverable supervision (`supervise`) and optional experience notes (`workflow/`) to check file specs, layout, data integrity and computation provenance.
 
 > This repository contains tool code and generic templates only. It does **not** include any binaries, dynamic-link libraries or license files of commercial software (GSCAD / GSSAP / Revit / AutoCAD). The base environment required to use this toolkit is: GSCAD, Autodesk Revit, AutoCAD and Python.
 
@@ -47,8 +47,8 @@
 <sub><code>score</code> rates a deliverables directory with deterministic rules: completeness 20, layout 25, drawings 15, provenance 15, content 15, structure 10, with grades A/B/C/D for screening outputs.</sub>
 </td>
 <td width="33%" valign="top">
-<b>Standard AI Workflow</b><br><br>
-<sub><code>SKILL.md</code> and <code>workflow/01–11</code> codify Phase 0–7; <code>templates/project/</code> ships five runnable generic templates for deliverables 02–06 with one-command gates.</sub>
+<b>Deliverable Supervision</b><br><br>
+<sub><code>supervise</code> aggregates file specs, layout/sheet checks, placeholder and metric-trace scans, provenance and objective score; <code>SKILL.md</code> is a capability catalogue, <code>workflow/</code> optional notes, <code>templates/project/</code> runnable examples.</sub>
 </td>
 </tr>
 </table>
@@ -57,7 +57,7 @@
 
 - **GSSAP text parser** — converts fixed-width GBK reports into structured JSON or ReportLab tables, supporting key-value blocks, merged multi-level headers, stacked two-row records, `合计` total rows and modal blocks.
 - **CJK document builder** — `report.Book` provides covers, a two-pass detailed table of contents (continuous dot leaders with real page numbers), running headers and footers, kinsoku punctuation handling and landscape figure pages.
-- **MCP server** — implements the Model Context Protocol over stdio with 9 tools and no third-party MCP SDK dependency.
+- **MCP server** — implements the Model Context Protocol over stdio with 10 tools and no third-party MCP SDK dependency.
 - **Optional adapters** — an elevated Windows UI automation agent, a headless GSCAD compute pipeline (with a shipped `GsGen.exe` that bootstraps its runtime from the local GSCAD installation), and a headless AutoCAD DWG extractor.
 
 ## Quick Start
@@ -111,10 +111,15 @@ python -m structcad score out/
 python -m structcad score out/ --json --out score.json --md score.md
 python -m structcad score out/ --min-score 70
 
-# 10) Start the MCP stdio server
+# 10) Deliverable supervision: file specs + layout/sheet + collision + placeholder + data trace + provenance + score
+python -m structcad supervise out/ --spec qa_spec.json
+python -m structcad supervise out/ --spec qa_spec.json --sources out,data,"C://GSCAD//PRJ//T9_ZP"
+python -m structcad supervise out/ --json --out supervise.json
+
+# 11) Start the MCP stdio server
 python -m structcad mcp
 
-# 11) Run the generic project template (generates deliverables 02–06 and runs the QA gate)
+# 12) Run the generic project template (generates deliverables 02–06 and runs the checks)
 python templates/project/run_all.py
 ```
 
@@ -183,54 +188,41 @@ Thresholds, page counts and required keywords can be overridden with `--spec sco
 }
 ```
 
-## Standard AI Workflow
+## Supervision (`supervise`) and optional notes
 
-After installing the three base applications, Python and this repository, an AI agent follows Phase 0–7 in [`SKILL.md`](SKILL.md):
+`python -m structcad supervise out/ --spec qa_spec.json` aggregates the read-only checks into one report; every check has status `pass` / `warn` / `fail` / `skip` with details. It never edits files and does not prescribe an order of work:
 
-```mermaid
-flowchart LR
-    P0["Phase 0<br/>Environment check"] --> P1["Phase 1<br/>DWG extraction"]
-    P1 --> P2["Phase 2<br/>since + GsGen from scratch"]
-    P2 --> P3["Phase 3<br/>GSSAP + provenance"]
-    P3 -->|fresh_ok = True| P4["Phase 4<br/>Generate 02–06"]
-    P3 -->|limits not met| P2
-    P4 --> P5["Phase 5<br/>QA gate + score"]
-    P5 -->|FAIL| P4
-    P5 -->|PASS| P6["Phase 6<br/>170dpi visual review"]
-    P6 -->|issues| P4
-    P6 --> P7["Phase 7<br/>Package & submit"]
-```
+| Check | What it verifies | Tool |
+| --- | --- | --- |
+| `files` | deliverables 01–06 present, `0X_*` naming, non-empty/readable, ZIP integrity and README | `supervise` |
+| `layout` | text overlap, off-page text, blank / low-text / low-fill pages, kinsoku, TOC page numbers; sheet frame, font size, title block | `audit` / `qa` |
+| `collision` | text over stroked lines (table rules, dimension lines, axis lines, walls/beams), text on dark fills (unreadable), text over images, tight text-text overlaps | `audit.audit_collision` |
+| `integrity` | placeholder / failure tokens (TODO, 待补充, 占位, ???, `nan`, `#REF!` ...) and whether key numbers in the calculation book match the GSSAP metrics | `supervise.scan_text` |
+| `data` | facts (T1, total weight, period ratio, total floors, drift angle must equal the GSSAP metrics), conflicts (same metric, different values), source trace (numbers with units / `1/N` ratios absent from GSSAP outputs and `data/*.json` -> possible fabrication) | `data_audit` |
+| `provenance` | model rebuilt in this run (new `gsgen_*.cmd`), outputs newer than `since`, hashes unchanged | `provenance` |
+| `score` | objective 0–100 score and A/B/C/D grade | `score` |
 
-| Phase | Content |
-| --- | --- |
-| **Phase 0 Environment check** | Run `python adapters/gscad/prepare_gsgen.py` to copy the GsGen runtime from the local GSCAD installation; start the elevated UI agent; confirm software licenses; create an empty project directory (do not reuse scripts, intermediate data or models from other projects) |
-| **Phase 1 Data extraction** | Use `adapters/autocad/dwg_extract.py` to convert project DWG files to DXF headlessly and extract layers, texts, lines, polylines and block references into `project.json` and `data/*.json` |
-| **Phase 2 Modeling** | Record the modeling start time `since`, then use `adapters/gscad/model.py` and `GsGen.exe` to build `.prj/.gsp` from scratch and write a new `gsgen_*.cmd` |
-| **Phase 3 Analysis and provenance** | Run the headless GSSAP pipeline and create `run_manifest.json`; `fresh_ok = outputs_ok and model_ok` must be `True`, and structural limits must be satisfied (drift ratio, period ratio, shear-weight ratio, stiffness-to-weight ratio, stiffness ratio, axial compression ratio, zero rebar/warning items) |
-| **Phase 4 Deliverable generation** | Generate deliverables 02–06 and the 01 model backup ZIP from the generic templates and standard functions |
-| **Phase 5 Automated gate** | Run `python -m structcad qa qa_spec.json` (layout + `sheet` + `provenance`) and `python -m structcad score out/` |
-| **Phase 6 Visual review loop** | Render enlarged 170dpi images, inspect visually, fix root causes in the generation scripts and regenerate |
-| **Phase 7 Packaging and submission** | Verify file names, page counts, sheet counts and submission scope; save the QA and score reports |
+`ok` is false when any check is `fail`; `warn` is advisory. Strict by default: fill ratio 55%, only cover/TOC exempt, zero collision tolerance (lax `qa_spec.json` thresholds are ignored unless `--no-strict`); `--sources` sets the corpus for the number trace (default: project `data/`, metrics and the GSSAP project directory).
 
-Workflow documents in `workflow/`:
+`SKILL.md` is a capability catalogue for AI assistants (tool entry points + known engine limits); it does not prescribe an execution order. `workflow/` holds optional experience notes (chapter structure, layout sizes, title-block fields, pitfalls) and `templates/project/` ships five runnable examples for deliverables 02–06:
 
 | Document | Content |
 | --- | --- |
-| [`01_modeling.md`](workflow/01_modeling.md) | Data extraction, modeling standards, parameters and model self-check |
-| [`02_compute.md`](workflow/02_compute.md) | Headless analysis, completion evidence, provenance, structural limits, model backup |
+| [`01_modeling.md`](workflow/01_modeling.md) | Data extraction, modeling notes, parameters and model self-check items |
+| [`02_compute.md`](workflow/02_compute.md) | Headless analysis, completion evidence, provenance, structural indicator notes, model backup |
 | [`03_calc_book.md`](workflow/03_calc_book.md) | Calculation book chapters, layout standards, figure/table rules, page-fill strategy |
-| [`04_foundation.md`](workflow/04_foundation.md) | Foundation calculation book and A2 attached drawing standards |
+| [`04_foundation.md`](workflow/04_foundation.md) | Foundation calculation book and A2 attached drawing notes |
 | [`05_drawings.md`](workflow/05_drawings.md) | Construction drawing standards, callout placement algorithm and checklist |
 | [`06_deepening.md`](workflow/06_deepening.md) | Prefabrication drawing geometry, callout rules and checklist |
 | [`07_questions.md`](workflow/07_questions.md) | Question answering framework and layout |
-| [`08_qa_gates.md`](workflow/08_qa_gates.md) | Automated gates, visual checklist and iteration loop |
+| [`08_qa_gates.md`](workflow/08_qa_gates.md) | Automated checks, visual checklist and common issues |
 | [`09_lessons_learned.md`](workflow/09_lessons_learned.md) | Pitfall catalogue (symptom → root cause → fix) |
-| [`10_quality_map.md`](workflow/10_quality_map.md) | Quality reproduction map (standard → code → gate → template) |
+| [`10_quality_map.md`](workflow/10_quality_map.md) | Quality map (standard → code → check → template) |
 | [`11_scoring.md`](workflow/11_scoring.md) | Objective scoring standard (six categories, 0–100, formulas, grades) |
 
 ## Computation Provenance
 
-Every delivery must rebuild the model from scratch and rerun GSSAP on the local machine; historical models or outputs must not be reused. `structcad.provenance` writes `run_manifest.json` using schema `structcad-run-manifest/2`:
+`structcad.provenance` records and re-verifies whether a computation was produced in the current run (model rebuilt + outputs recomputed), so reused models or outputs can be detected. It writes `run_manifest.json` using schema `structcad-run-manifest/2`:
 
 - **Output freshness (`outputs_ok`)**: all 9 core GSSAP outputs (`_结构信息.txt`, `_周期和地震作用.txt`, `_结构位移.txt`, `_水平力效应验算.txt`, `_超筋超限警告.txt`, `_梁柱坐标.txt`, `_调整后基本组合内力.txt`, `_墙柱底内力包络.txt`, `_gsp_design.db`) exist, are non-empty and have modification times later than `since`.
 - **Model freshness (`model_ok`)**: `.prj` and `.gsp` exist, are non-empty and were modified after `since`, and at least one `gsgen_*.cmd` was written after `since`.
@@ -279,26 +271,29 @@ When the top-level field `"provenance": {"manifest": "run_manifest.json"}` is co
 | `provenance_manifest` | Create `run_manifest.json` and check whether outputs and model were produced in this run | `prj`, `since?`, `out?`, `note?` |
 | `provenance_verify` | Verify `run_manifest.json` | `manifest` |
 | `deliverable_score` | Objective 0–100 scoring of a deliverables directory; returns a JSON report | `dir`, `spec?`, `manifest?`, `min_score?` |
+| `deliverable_supervise` | Deliverable supervision: file specs + layout/sheet + collision + placeholder + data trace + provenance + score | `dir`, `spec?`, `base?`, `manifest?`, `metrics?`, `sources?`, `strict?`, `min_score?` |
 
 ## Repository Structure
 
 ```text
 structcad-toolkit/
-├─ SKILL.md                   # AI skill definition: Phase 0–7 workflow, quality limits, prohibitions
-├─ AGENTS.md                  # Repository instructions for AI coding agents
-├─ workflow/                  # Workflow documents 01–11
+├─ SKILL.md                   # Capability catalogue: supervision checks + base tools + known engine limits
+├─ AGENTS.md                  # Repository notes (layout, commands, conventions)
+├─ workflow/                  # Optional reference notes 01–11 (experience and layout standards)
 ├─ templates/project/         # Runnable generic templates (project.json, data/, gen_*.py, qa_spec.json, run_all.py)
 ├─ structcad/                 # Core Python package
 │  ├─ gssap.py                #   GSSAP text parser and ReportLab table flows
 │  ├─ report.py               #   ReportLab CJK document builder (Book / TOC dot leaders / kinsoku patch)
 │  ├─ drawing.py              #   2D structural drawing toolkit (frame / axes / walls / LabelPlacer / tables / legend)
 │  ├─ audit.py                #   PDF layout and drawing-sheet QA
-│  ├─ qa.py                   #   Standard QA gate (layout + sheet + provenance)
+│  ├─ qa.py                   #   Batch checks driven by qa_spec.json (layout + sheet + provenance)
+│  ├─ data_audit.py           #   Numeric consistency / source trace (facts, conflicts, unsourced numbers)
+│  ├─ supervise.py            #   Deliverable supervision (files / layout / collision / integrity / data / provenance / score)
 │  ├─ provenance.py           #   Computation provenance and freshness checks
 │  ├─ score.py                #   Objective scoring (six categories, 0–100)
 │  ├─ render.py               #   PDF page rendering and text preview
 │  ├─ docx_review.py          #   Word review comment extraction
-│  ├─ mcp_server.py           #   MCP stdio server (9 tools)
+│  ├─ mcp_server.py           #   MCP stdio server (10 tools)
 │  ├─ _fitz.py                #   PyMuPDF import wrapper
 │  └─ __main__.py             #   Command-line entry point
 ├─ adapters/
@@ -307,7 +302,7 @@ structcad-toolkit/
 │  └─ autocad/                # Headless AutoCAD accoreconsole DWG→DXF→JSON extractor
 ├─ docs/assets/               # Static assets such as README banners
 ├─ examples/                  # Sample GSSAP text and demo script
-├─ tests/                     # Smoke tests (unittest)
+├─ tests/                     # Unit tests (unittest)
 ├─ .github/workflows/tests.yml
 ├─ pyproject.toml / requirements.txt
 ├─ README.md / README.en.md

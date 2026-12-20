@@ -106,7 +106,18 @@ def extract_dxf(dxf_path, max_entities=200000):
                                        "r": round(e.dxf.radius, 1)})
             elif t == "INSERT":
                 ins = e.dxf.insert
-                out["inserts"].append({"layer": layer, "name": e.dxf.name, "x": round(ins.x, 1), "y": round(ins.y, 1)})
+                rec = {"layer": layer, "name": e.dxf.name, "x": round(ins.x, 1), "y": round(ins.y, 1)}
+                # block attributes carry the real data of many symbols (axis bubbles _AXISO 'A',
+                # door/window tags A0/A1, ...) - export them so callers do not need ezdxf directly.
+                atts = {}
+                try:
+                    for a in e.attribs:
+                        atts[str(a.dxf.tag)] = str(a.dxf.text)
+                except Exception:
+                    pass
+                if atts:
+                    rec["attribs"] = atts
+                out["inserts"].append(rec)
         except Exception:
             continue
     return out

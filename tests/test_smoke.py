@@ -173,9 +173,9 @@ class TestDrawingAndQaGate(unittest.TestCase):
                      {"x1": 0, "y1": 5, "x2": 8, "y2": 5, "t": 0.2}]
             dr.draw_walls(v, walls, fill=0.42)
             dr.draw_beams(v, [{"x1": 0, "y1": 2.5, "x2": 8, "y2": 2.5}])
-            dr.arrow(c, v.X(4), v.Y(2.5) + 16, v.X(4), v.Y(2.5) + 2)
+            dr.arrow(c, v.X(4.6), v.Y(2.5) + 16, v.X(4.6), v.Y(2.5) + 2)
             c.setFont(report.SONG, 6)
-            c.drawCentredString(v.X(4), v.Y(2.5) + 18, "KL1 300×600")
+            c.drawCentredString(v.X(4.6), v.Y(2.5) + 24, "KL1 300×600")
             c.showPage()
             c.save()
             rep = qa.gate(pdf, fill_low=0.20)

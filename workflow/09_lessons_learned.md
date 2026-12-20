@@ -1,5 +1,7 @@
 # 09 踩坑与修复目录（症状 → 根因 → 修法）
 
+> 参考笔记（可选）：本文是某类项目的经验与常用标准，不是必须遵循的流程；按需取用，以工具返回的事实为准。
+
 来自真实项目 17 轮评审迭代。遇到同类症状先查表，再改脚本根因；新问题请追加。
 
 ## A. 排版与 PDF 版式
@@ -61,3 +63,23 @@
 - 先“数据单一来源”（JSON + GSSAP 输出），再谈绘图；数据改一处，全链路重生成。
 - 每次只改一个层面并立即跑门禁；改公共函数必须全套回归。
 - 自动门禁负责“几何与文本”，目检负责“视觉与语义”，两者缺一不可。
+
+## F. GsGen / GSCAD / GSSAP 建模与计算（真实工程踩坑）
+
+| 症状 | 根因 | 修法（已固化位置） |
+| --- | --- | --- |
+| GSSAP 在 7% 弹 `nFreeDOF = 0` 后一直挂住 | `FormAPlanSlab` 的板短边 ≤ 2.0m（= 默认水平网格尺寸 2.0m）时板单元退化 | 板两个方向跨度必须 > 2.0m（`model.SLAB_MIN_SIDE=2.05` 自动校验报错）；用粗网格覆盖（grid cover，步长 2.4~2.8m）把楼层板拆成若干大矩形，窄条并入相邻大板 |
+| GsGen 退出码 `3221226356` (0xC0000374) | 板多边形顶点 ≥ 16 个导致堆损坏 | 顶点数 ≤ 14（`model.SLAB_MAX_PTS` 校验）；任意多边形先拆成矩形 |
+| GSSAP 弹 `GSP分解失败, 错误代码=-20/-21` 后崩溃（`3221226505` / `3221226356`） | 相邻层墙/板/梁几何不自洽（如 2F 墙配 3F 板、局部墙配满板、构架层带小板块）；错误码无官方释义 | 每层墙、梁、板必须取自同一套平面数据；屋面构架层只建墙不设板；用单层/双层小模型逐步叠加定位问题层（`adapters/gscad/model.py` 的 rc 说明会写进 report） |
+| `sscad64` 卡住并刷屏 `CLICKED dialog button` | 上次崩溃留下 `<prj>/Back`，启动弹“工程恢复”模态框，自动点击无限确认 | `pipeline._clean_recovery()` 预处理前删除 `Back/`；`hidden_run` 对同一对话框点击 >10 次判定 `dialog_stuck` 并终止（不再等到超时） |
+| 34 层真实模型算 7~10 分钟，默认 `timeout=300` 不够 | 默认值按小模型设定 | 按层数给 600~1500s；失败信息现在带 exit_code 十六进制释义与弹窗文本（`dialogs=[...]`） |
+| `OK AXIS 0` | 部分 GSCAD 版本 `SetGSData("轴线")` 返回 0 | 正常现象，轴线只是辅助信息，不影响计算；不要把它当失败 |
+| 层 z 约定搞错导致墙悬空/板错层 | 文档未写清：第 k 层竖构件 z∈[-h,0]，z=0 的板是**层顶**（= 第 k+1 层楼面） | `model.Model` docstring 已写明；顶层单独给屋面/构架板（构架可不给板） |
+| 提权代理 `ui("run")` 全部返回 rc=5 且无输出 | 代理不是高完整性进程（普通方式启动），无法操作 GSCAD 弹窗/子进程 | 必须用计划任务 `StructCadUiaAgent`（RunLevel Highest）启动；`schtasks` 被禁时用 `Start-ScheduledTask -TaskName StructCadUiaAgent` |
+| `score` 对 01 zip 报 `archive already closed` | `z.testzip()` 写在 `with` 块外 | 已修：`testzip()` 移入 `with` 块；`_find_manifest` 增加查找项目根目录（`out/` 的上级） |
+| 横向图页被判 `fill_low` / 图题分离 | 图前只有一段过渡文字时，`land_fig` 强制换页把该段单独留在纵向页 | `land_fig` 用 `KeepTogether(caption+DrawFlow)` 保证图题同页；内容组织上把说明段写在图**前**或连续两图背靠背，避免“图后一段话 + 下一张横图”产生近空白页 |
+| 长目录标题与点线/页码重叠 | `_TocFlow` 用固定字号绘制，超长中文标题越界 | 已修：按可用宽度自动缩小标题字号（最小 6.8pt）并加大点线起点间距 |
+| 周期表打印 `-nan(ind)` | 特征值求解失败时 GSSAP 输出 NaN 标记 | `Book.gssap(clean_nan=True)` 默认把 `-nan(ind)`/`nan` 替换为 `—` |
+| `canvas_table` 表格超出内框 | 列宽和未校验 | 新增 `max_width=` 参数，超出时按比例缩放列宽；A2 图纸表格建议传 `inner_frame_rect` 可用宽度 |
+| `draw_slabs` 传多边形报 `TypeError` | 只接受 `{x0,y0,x1,y1}` 字典 | 已兼容：字典或 `[(x,y),...]` 多边形点列均可 |
+| 轴网/门窗编号提取不到 | DWG 中轴号在 `_AXISO` 块属性 `A`、门窗编号在块属性 `A0` | `dwg_extract` 现在把块属性写入 `inserts[].attribs`，无需再用 ezdxf 二次读取 |

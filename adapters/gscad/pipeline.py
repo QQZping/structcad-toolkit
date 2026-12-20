@@ -16,6 +16,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -112,6 +113,42 @@ def _lock_state(path):
         return "LOCKED(err=%s)" % err
     k32.CloseHandle(ctypes.c_void_p(h))
     return "unlocked"
+
+
+def _rc_note(rc):
+    try:
+        from model import rc_note
+        return rc_note(rc)
+    except Exception:
+        return ""
+
+
+def _clean_recovery(pdir):
+    """Remove GSCAD's crash-recovery backup ('Back' folder).
+
+    After an interrupted / crashed run GSCAD leaves ``<prj_dir>/Back``; the next sscad64
+    start then opens the modal '工程恢复' dialog, which the auto-clicker keeps confirming
+    forever.  Removing the folder before preprocessing avoids that hang.
+    """
+    removed = []
+    back = os.path.join(pdir, "Back")
+    if os.path.isdir(back):
+        shutil.rmtree(back, ignore_errors=True)
+        removed.append(back)
+    return removed
+
+
+def _dialog_errors(logpath, limit=4):
+    """last non-progress dialog lines (title/text) recorded by hidden_run for a step."""
+    out = []
+    try:
+        with open(logpath, "r", encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if " DIALOG " in ln and "GSSAP-广厦" not in ln:
+                    out.append(ln.strip()[:260])
+    except Exception:
+        pass
+    return out[-limit:]
 
 
 def _cleanup_stale():
@@ -286,6 +323,7 @@ def run_pipeline(prj_path, *, timeout=180, verbose=False, result_dir=None,
             print("  preflight killed:", pre_killed)
 
         # ============ step 1: sscad64 preprocess ============
+        report["cleanup"]["recovery_removed"] = _clean_recovery(pdir)
         compute.write_pat(prj + "\r\nGSSAP\r\n")
         t1 = time.time()
         st1 = _run_managed(
@@ -306,9 +344,12 @@ def run_pipeline(prj_path, *, timeout=180, verbose=False, result_dir=None,
         if verbose:
             print("  preprocess ok=%s files=%s" % (p1_ok, [f["name"] + ":" + str(f["size"]) for f in p1_files]))
         if not p1_ok:
-            fail("preprocess failed: sscad64 exit=%s target_exited=%s outputs=%s" % (
-                st1.get("exit_code"), st1.get("target_exited"),
-                [(f["name"], f["exists"], f.get("size"), f.get("updated")) for f in p1_files]))
+            rc1 = st1.get("exit_code")
+            extra = _rc_note(rc1) if rc1 not in (None, 0) else ""
+            dlgs = _dialog_errors(st1.get("log") or "")
+            fail("preprocess failed: sscad64 exit=%s%s target_exited=%s outputs=%s dialogs=%s" % (
+                rc1, (" (" + extra + ")") if extra else "", st1.get("target_exited"),
+                [(f["name"], f["exists"], f.get("size"), f.get("updated")) for f in p1_files], dlgs))
             raise RuntimeError("preprocess failed")
 
         # ============ step 2: NSSlab64 /close ============
@@ -397,6 +438,15 @@ def run_pipeline(prj_path, *, timeout=180, verbose=False, result_dir=None,
                 reasons.append("runner evidence_ok=false")
             if not clean_stop:
                 reasons.append("stop not clean: %s exited=%s gone=%s" % (stop_mode, target_exited, pid_gone))
+            rc3 = st3.get("exit_code")
+            if rc3 not in (None, 0, -9, 2):
+                note3 = _rc_note(rc3)
+                reasons.append("exit_code=0x%08X%s" % (int(rc3) & 0xFFFFFFFF, (" " + note3) if note3 else ""))
+            if st3.get("error"):
+                reasons.append("runner: " + str(st3.get("error"))[:200])
+            dlgs3 = _dialog_errors(st3.get("log") or "")
+            if dlgs3:
+                reasons.append("dialogs=" + str(dlgs3))
             fail("GSSAP completion evidence failed: " + "; ".join(reasons))
             raise RuntimeError("GSSAP completion evidence failed")
 
